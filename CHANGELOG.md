@@ -91,6 +91,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 - The architecture field of the info message only counts as letters, digits and `_`, at
   most 32 characters, such as `x64` or `arm64` (N6).
   *NL: Het architectuurveld telt alleen als letters, cijfers en `_`, hooguit 32 tekens.*
+- Device triggers only wake up for entity renames, not for every entity registry change
+  in Home Assistant (N7).
+  *NL: Apparaattriggers reageren alleen nog op hernoemingen van entiteiten, niet op elke
+  wijziging in het entiteitenregister.*
 
 ### Fixed
 

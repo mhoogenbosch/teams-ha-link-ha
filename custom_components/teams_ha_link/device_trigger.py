@@ -140,7 +140,7 @@ async def async_attach_trigger(
     def entity_renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
         nonlocal current, detach_state
         data = event.data
-        if data["action"] != "update" or data.get("old_entity_id") != current:
+        if data.get("old_entity_id") != current:
             return
         current = data["entity_id"]
         if detach_state is not None:
@@ -149,7 +149,7 @@ async def async_attach_trigger(
         hass.async_create_task(reattach(current), eager_start=True)
 
     unsub_registry = hass.bus.async_listen(
-        er.EVENT_ENTITY_REGISTRY_UPDATED, entity_renamed
+        er.EVENT_ENTITY_REGISTRY_UPDATED, entity_renamed, event_filter=_is_rename
     )
 
     @callback
@@ -162,3 +162,11 @@ async def async_attach_trigger(
             detach_state = None
 
     return detach
+
+
+@callback
+def _is_rename(event_data: er.EventEntityRegistryUpdatedData) -> bool:
+    """Only entity_id changes: every other registry update is skipped cheaply."""
+    return event_data["action"] == "update" and "entity_id" in event_data.get(
+        "changes", {}
+    )
