@@ -34,6 +34,9 @@ ENTRY_TYPE_PERSON: Final = "person"
 # Largest `info` payload we parse. The app's payload is a few hundred bytes.
 MAX_INFO_PAYLOAD: Final = 4096
 
+# More discovery flows than this at once is not a real household: refuse the rest.
+MAX_DISCOVERY_FLOWS: Final = 16
+
 # How long the manual "pick a PC" step listens for retained `info` messages.
 SCAN_SECONDS: Final = 2.0
 

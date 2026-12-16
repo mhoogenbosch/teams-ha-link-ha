@@ -178,3 +178,11 @@ async def async_unload_entry(
         if not other_pcs:
             await async_release_coordinator_unused(hass)
     return unloaded
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry
+) -> None:
+    """Forget a removed PC; MQTT discovery offers it again from its retained info."""
+    if not is_person_entry(entry):
+        async_remember_info(hass, entry.data[CONF_DEVICE_ID], None)

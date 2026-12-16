@@ -22,10 +22,12 @@ from custom_components.teams_ha_link.const import (
     DOMAIN,
     ENTRY_TYPE_PC,
     ENTRY_TYPE_PERSON,
+    MAX_DISCOVERY_FLOWS,
 )
 from custom_components.teams_ha_link.models import parse_info
 from custom_components.teams_ha_link.seen import (
     DATA_SEEN,
+    MAX_SEEN,
     async_remember_info,
     async_seen_infos,
 )
@@ -341,6 +343,55 @@ async def test_manual_scans_when_cache_only_has_configured_pcs(
     scan.assert_awaited_once()
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_devices_found"
+
+
+# --- M2: bounded memory and flow count ---------------------------------------------------
+
+
+def test_seen_cache_is_capped(hass: HomeAssistant) -> None:
+    info = parse_info(info_payload())
+    for index in range(MAX_SEEN + 10):
+        async_remember_info(hass, f"pc_{index}", info)
+    seen = async_seen_infos(hass)
+    assert len(seen) == MAX_SEEN
+    assert "pc_0" not in seen  # the oldest went first
+    assert f"pc_{MAX_SEEN + 9}" in seen
+
+    # Hearing from a PC again makes it the newest.
+    async_remember_info(hass, "pc_10", info)
+    async_remember_info(hass, "pc_new", info)
+    seen = async_seen_infos(hass)
+    assert "pc_10" in seen
+    assert "pc_11" not in seen
+
+
+async def test_too_many_discovery_flows(hass: HomeAssistant) -> None:
+    for index in range(MAX_DISCOVERY_FLOWS):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_MQTT},
+            data=discovery(
+                info_payload(device_id=f"pc_{index}"), f"teamshalink/pc_{index}/info"
+            ),
+        )
+        assert result["step_id"] == "discovery_confirm"
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_MQTT},
+        data=discovery(info_payload(device_id="one_more"), "teamshalink/one_more/info"),
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "too_many_discoveries"
+    assert "one_more" not in async_seen_infos(hass)
+
+
+async def test_removing_a_pc_forgets_its_info(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    await hass.config_entries.async_remove(pc_entry.entry_id)
+    assert DEVICE_ID not in async_seen_infos(hass)
 
 
 async def test_scan_collects_retained_info(

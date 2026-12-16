@@ -21,6 +21,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   entries, recognise a PC name in any format, and scrub dict keys too (M1).
   *NL: De diagnose haalt nu ook persoonsnamen en apparaat-ID's weg, herkent elke pc-naam
   en filtert ook sleutels.*
+- Memory and flows are bounded: at most 32 PCs are remembered (the oldest is dropped), a
+  removed PC is forgotten, and more than 16 discovery flows at once are refused (M2).
+  *NL: Het geheugen houdt hooguit 32 pc's bij, een verwijderde pc wordt vergeten en meer
+  dan 16 ontdekkingen tegelijk worden geweigerd.*
 
 ### Fixed
 

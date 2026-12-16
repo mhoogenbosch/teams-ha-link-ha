@@ -46,7 +46,8 @@
       "unsupported_protocol": "This app version speaks info protocol {protocol}, but this integration only understands protocol {supported}. Update the integration first.",
       "no_devices_found": "No PC with Teams HA Link was found on MQTT. Check that the app is running and connected to the same broker.",
       "mqtt_not_available": "The MQTT integration is not set up or not running.",
-      "no_pcs_configured": "Add at least one PC first."
+      "no_pcs_configured": "Add at least one PC first.",
+      "too_many_discoveries": "Too many PCs are waiting to be added. Add or ignore some of them first."
     }
   },
   "options": {
