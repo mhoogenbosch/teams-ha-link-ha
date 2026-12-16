@@ -27,11 +27,7 @@ from .const import (
     MANUFACTURER,
     TOPIC_BASE,
 )
-from .github import (
-    ReleaseCoordinator,
-    async_get_release_coordinator,
-    async_release_coordinator_unused,
-)
+from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import async_delete_issues, async_update_issues
 from .models import AppInfo, parse_info
@@ -179,13 +175,6 @@ async def async_unload_entry(
     unloaded = await hass.config_entries.async_unload_platforms(entry, PC_PLATFORMS)
     if unloaded:
         async_delete_issues(hass, entry.data[CONF_DEVICE_ID])
-        other_pcs = [
-            e
-            for e in hass.config_entries.async_loaded_entries(DOMAIN)
-            if e.entry_id != entry.entry_id and not is_person_entry(e)
-        ]
-        if not other_pcs:
-            await async_release_coordinator_unused(hass)
     return unloaded
 
 

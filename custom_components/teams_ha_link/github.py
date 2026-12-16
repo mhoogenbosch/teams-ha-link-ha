@@ -1,7 +1,10 @@
 """Latest app release from the public GitHub API.
 
 One coordinator is shared by all PCs: it polls at most every six hours, unauthenticated
-(GitHub allows 60 requests an hour per IP address without a token).
+(GitHub allows 60 requests an hour per IP address without a token). It lives in
+hass.data for the whole Home Assistant run, so reloading or re-adding a PC neither loses
+the last result nor resets the six-hour brake. With no PC listening it does not poll:
+the coordinator stops its timer when its last listener goes.
 """
 
 from __future__ import annotations
@@ -128,9 +131,3 @@ async def async_get_release_coordinator(hass: HomeAssistant) -> ReleaseCoordinat
         coordinator = hass.data[DATA_RELEASES] = ReleaseCoordinator(hass)
     await coordinator.async_refresh_if_due()
     return coordinator
-
-
-async def async_release_coordinator_unused(hass: HomeAssistant) -> None:
-    """Stop polling once no PC uses the coordinator any more."""
-    if (coordinator := hass.data.pop(DATA_RELEASES, None)) is not None:
-        await coordinator.async_shutdown()
