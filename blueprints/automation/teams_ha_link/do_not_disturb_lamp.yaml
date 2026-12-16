@@ -4,7 +4,9 @@ blueprint:
     Turns a lamp on in a colour while someone is in a Teams meeting, and off again
     when the meeting ends. Pick the "In meeting" sensor of a PC, or a person's
     "in a meeting on any device" sensor. While the sensor is unknown or unavailable
-    the lamp is left as it is.
+    the lamp is left as it is. The lamp is only turned off on a real change from
+    "in a meeting" to "not in a meeting": if the PC goes offline during a meeting
+    (on, then unavailable, then off) the lamp stays on until you switch it off.
   domain: automation
   author: Martijn Hoogenbosch
   source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/blueprints/automation/teams_ha_link/do_not_disturb_lamp.yaml
@@ -43,17 +45,28 @@ mode: restart
 max_exceeded: silent
 
 triggers:
-  # Only real answers trigger; unknown/unavailable leave the lamp as it is.
+  # Meeting started (also when the sensor comes back as "on" after a restart).
   - trigger: state
     entity_id: !input meeting_sensor
-    to: ["on", "off"]
-  # Safety net: put the lamp right after a Home Assistant restart.
+    to: "on"
+    id: meeting_on
+  # Meeting ended: only a real on -> off change. unavailable/unknown -> off never turns
+  # the lamp off, so a lamp used for something else is left alone.
+  - trigger: state
+    entity_id: !input meeting_sensor
+    from: "on"
+    to: "off"
+    id: meeting_off
+  # Safety net after a Home Assistant restart: only ever turns the lamp on.
   - trigger: homeassistant
     event: start
+    id: meeting_on
 
 actions:
   - choose:
       - conditions:
+          - condition: trigger
+            id: meeting_on
           - condition: state
             entity_id: !input meeting_sensor
             state: "on"
@@ -64,9 +77,8 @@ actions:
               rgb_color: !input color
               brightness_pct: !input brightness
       - conditions:
-          - condition: state
-            entity_id: !input meeting_sensor
-            state: "off"
+          - condition: trigger
+            id: meeting_off
         sequence:
           - action: light.turn_off
             target: !input lamp

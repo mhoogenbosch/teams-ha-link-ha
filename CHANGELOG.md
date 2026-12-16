@@ -25,6 +25,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   removed PC is forgotten, and more than 16 discovery flows at once are refused (M2).
   *NL: Het geheugen houdt hooguit 32 pc's bij, een verwijderde pc wordt vergeten en meer
   dan 16 ontdekkingen tegelijk worden geweigerd.*
+- The blueprints only undo their change on a real end of a meeting (on to off). A PC
+  that goes offline and comes back "off" no longer turns off a lamp or raises a volume
+  the blueprint never touched. The README and trigger docs now say that "Meeting ended"
+  does not fire when the PC goes offline during a meeting (M3).
+  *NL: De blueprints draaien hun wijziging alleen terug bij een echt einde van een
+  meeting; "Meeting afgelopen" vuurt niet als de pc tijdens een meeting offline gaat.*
 
 ### Fixed
 

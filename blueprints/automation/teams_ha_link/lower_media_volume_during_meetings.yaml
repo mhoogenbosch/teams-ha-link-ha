@@ -4,7 +4,10 @@ blueprint:
     Lowers the volume of one or more media players while someone is in a Teams
     meeting, and raises it again afterwards. A player that is already quieter is
     left alone, and after the meeting only players that are still at the meeting
-    volume are raised, so a volume someone changed in between is respected.
+    volume are raised, so a volume someone changed in between is respected. The
+    volume is only raised on a real change from "in a meeting" to "not in a
+    meeting": if the PC goes offline during a meeting (on, then unavailable, then
+    off) the players stay at the meeting volume.
   domain: automation
   author: Martijn Hoogenbosch
   source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/blueprints/automation/teams_ha_link/lower_media_volume_during_meetings.yaml
@@ -47,10 +50,17 @@ mode: queued
 max_exceeded: silent
 
 triggers:
-  # Only real answers trigger; unknown/unavailable change nothing.
+  # Meeting started (also when the sensor comes back as "on" after a restart).
   - trigger: state
     entity_id: !input meeting_sensor
-    to: ["on", "off"]
+    to: "on"
+    id: meeting_on
+  # Meeting ended: only a real on -> off change, never unavailable/unknown -> off.
+  - trigger: state
+    entity_id: !input meeting_sensor
+    from: "on"
+    to: "off"
+    id: meeting_off
 
 variables:
   players: !input media_players
@@ -69,7 +79,7 @@ actions:
             - conditions:
                 - condition: template
                   value_template: >-
-                    {{ trigger.to_state.state == 'on' and current is number
+                    {{ trigger.id == 'meeting_on' and current is number
                        and current > meeting_level }}
               sequence:
                 - action: media_player.volume_set
@@ -80,7 +90,7 @@ actions:
             - conditions:
                 - condition: template
                   value_template: >-
-                    {{ trigger.to_state.state == 'off' and current is number
+                    {{ trigger.id == 'meeting_off' and current is number
                        and (current - meeting_level) | abs < 0.015 }}
               sequence:
                 - action: media_player.volume_set
