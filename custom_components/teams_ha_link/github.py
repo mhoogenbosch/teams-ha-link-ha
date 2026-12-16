@@ -54,10 +54,10 @@ def pick_latest(releases: Any) -> LatestRelease | None:
         url = release.get("html_url")
         if not isinstance(tag, str) or not isinstance(url, str):
             continue
-        parsed = parse_version(tag)
+        version = tag[1:] if tag[:1] in ("v", "V") else tag
+        parsed = parse_version(version)
         if parsed is None:
             continue
-        version = tag[1:] if tag[:1] in ("v", "V") else tag
         if best is None or parsed > best[0]:
             best = (parsed, LatestRelease(version=version, url=url))
     return best[1] if best else None

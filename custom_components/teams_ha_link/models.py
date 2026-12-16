@@ -16,7 +16,13 @@ from .const import MAX_INFO_PAYLOAD, SUPPORTED_PROTOCOL, TOPIC_BASE
 _DEVICE_ID_RE = re.compile(r"[a-z0-9_]{1,64}")
 _FEATURE_RE = re.compile(r"[a-z0-9_]{1,64}")
 _MAX_FEATURES = 64
-_VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?")
+# A version as the app publishes it. Matched in full (re.fullmatch), so nothing can
+# follow it: values end up in markdown (repairs, the discovery dialog).
+_VERSION_RE = re.compile(
+    r"(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?(?:[-+][0-9A-Za-z.]{1,32})?"
+)
+_NAME_EXTRA_CHARS = frozenset(" -_.()")
+_MAX_NAME = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +63,28 @@ def _str_or_none(value: Any, max_len: int = 128) -> str | None:
     return None
 
 
+def clean_version(value: Any) -> str | None:
+    """Return the version if it is a plain version number, otherwise None."""
+    if isinstance(value, str) and _VERSION_RE.fullmatch(value):
+        return value
+    return None
+
+
+def clean_name(value: Any) -> str | None:
+    """Keep only letters, digits, spaces and `-_.()`, at most 64 characters.
+
+    The name is shown in markdown (the discovery dialog, repairs), so link and image
+    syntax, HTML and line breaks must not survive.
+    """
+    if not isinstance(value, str):
+        return None
+    kept = "".join(
+        c for c in value if c.isalpha() or c.isdecimal() or c in _NAME_EXTRA_CHARS
+    )
+    cleaned = " ".join(kept.split())[:_MAX_NAME].strip()
+    return cleaned or None
+
+
 def parse_info(payload: str | bytes | bytearray) -> AppInfo | None:
     """Parse an `info` payload. Return None if it is empty, too large or not a JSON object."""
     if isinstance(payload, (bytes, bytearray)):
@@ -93,10 +121,10 @@ def info_from_dict(data: Any) -> AppInfo | None:
         device_id = None
     return AppInfo(
         protocol=protocol,
-        version=_str_or_none(data.get("version"), 64),
+        version=clean_version(data.get("version")),
         arch=_str_or_none(data.get("arch"), 32),
         device_id=device_id,
-        name=_str_or_none(data.get("name")),
+        name=clean_name(data.get("name")),
         features=feature_list,
     )
 
@@ -112,10 +140,10 @@ def device_id_from_topic(topic: str) -> str | None:
 
 
 def parse_version(version: str | None) -> tuple[int, int, int] | None:
-    """Return (major, minor, patch) for `1.2.3` or `v1.2`, or None."""
+    """Return (major, minor, patch) for `1.2.3`, `1.2` or `1.2.3-beta.1`, or None."""
     if not version:
         return None
-    match = _VERSION_RE.match(version.strip())
+    match = _VERSION_RE.fullmatch(version)
     if match is None:
         return None
     return (int(match[1]), int(match[2]), int(match[3] or 0))

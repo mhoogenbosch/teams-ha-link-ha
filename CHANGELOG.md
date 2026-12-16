@@ -11,6 +11,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   integrations (H1).
   *NL: Alleen gecontroleerde velden uit het info-bericht worden bewaard; een vijandig
   bericht kan de lijst met gevonden apparaten niet meer breken.*
+- The app version and PC name from MQTT are checked before they are shown: a version
+  must be a plain version number, and the name keeps only letters, digits, spaces and
+  `-_.()`. Links, images and HTML can no longer be slipped into repairs or the
+  discovery dialog (H2).
+  *NL: Versie en pc-naam uit MQTT worden gefilterd, zodat er geen links, plaatjes of HTML
+  in meldingen en het ontdekkingsvenster terechtkomen.*
 
 ### Fixed
 
