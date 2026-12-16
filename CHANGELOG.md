@@ -58,6 +58,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   loads later or is renamed; the integration now sets up after `person` (L7).
   *NL: De persoonsensor krijgt de weergavenaam van de persoon, ook als die later laadt of
   wordt hernoemd; de integratie start nu na `person`.*
+- CI hardening: checkouts no longer keep the GitHub token, Dependabot waits seven days
+  before proposing a new release, and Ruff is installed with pinned hashes (L8).
+  *NL: CI-hardening: checkouts bewaren het GitHub-token niet meer, Dependabot wacht zeven
+  dagen op nieuwe releases en Ruff wordt met vaste hashes geÃ¯nstalleerd.*
 
 ### Fixed
 
