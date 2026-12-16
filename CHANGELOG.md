@@ -42,6 +42,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   a traceback (L3).
   *NL: Releasegegevens van GitHub worden gecontroleerd: alleen gewone versietags tellen en
   links moeten naar de eigen releasepagina's wijzen.*
+- Reloading or re-adding a PC keeps the latest-release result and no longer resets the
+  six-hour limit on GitHub requests (L4).
+  *NL: Herladen of opnieuw toevoegen van een pc behoudt de releasegegevens en reset de
+  grens van zes uur voor GitHub niet meer.*
 
 ### Fixed
 

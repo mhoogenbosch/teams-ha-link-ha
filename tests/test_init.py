@@ -289,6 +289,27 @@ async def test_unload_removes_issues(
     assert issues.async_get_issue(DOMAIN, PROTOCOL) is None
 
 
+async def test_reload_keeps_release_data_and_brake(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock, latest="v0.2.0")
+    assert aioclient_mock.call_count == 1
+
+    assert await hass.config_entries.async_reload(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    assert await hass.config_entries.async_setup(pc_entry.entry_id)
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+
+    assert aioclient_mock.call_count == 1  # no new GitHub call within six hours
+    state = hass.states.get(UPDATE_ENTITY)
+    assert state.attributes["latest_version"] == "0.2.0"  # result kept
+
+
 async def test_not_ready_without_mqtt(
     hass: HomeAssistant, pc_entry: MockConfigEntry
 ) -> None:
