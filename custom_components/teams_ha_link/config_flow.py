@@ -42,6 +42,7 @@ from .const import (
     ENTRY_TYPE_PC,
     ENTRY_TYPE_PERSON,
     INFO_TOPIC_WILDCARD,
+    MAX_DISCOVERY_FLOWS,
     SCAN_SECONDS,
     SUPPORTED_PROTOCOL,
 )
@@ -122,6 +123,13 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Cleared retained message: the app moved or was removed.
                 async_remember_info(self.hass, device_id, None)
             return self.async_abort(reason="invalid_discovery_info")
+        in_progress = [
+            flow
+            for flow in self._async_in_progress(include_uninitialized=True)
+            if flow["context"].get("source") == SOURCE_MQTT
+        ]
+        if len(in_progress) >= MAX_DISCOVERY_FLOWS:
+            return self.async_abort(reason="too_many_discoveries")
         async_remember_info(self.hass, device_id, info)
 
         await self.async_set_unique_id(device_id)

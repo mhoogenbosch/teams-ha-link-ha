@@ -17,17 +17,25 @@ from .models import AppInfo
 
 DATA_SEEN: HassKey[dict[str, AppInfo]] = HassKey(f"{DOMAIN}_seen")
 
+# Upper bound, so a flood of fake `info` topics cannot grow memory without limit.
+MAX_SEEN = 32
+
 
 @callback
 def async_remember_info(
     hass: HomeAssistant, device_id: str, info: AppInfo | None
 ) -> None:
-    """Remember the latest info of a PC; None (a cleared message) forgets it."""
+    """Remember the latest info of a PC; None (a cleared message) forgets it.
+
+    Keeps at most MAX_SEEN PCs; the one not heard from for the longest is dropped.
+    """
     seen = hass.data.setdefault(DATA_SEEN, {})
+    seen.pop(device_id, None)
     if info is None:
-        seen.pop(device_id, None)
-    else:
-        seen[device_id] = info
+        return
+    seen[device_id] = info  # (re)inserted last: dicts keep insertion order
+    while len(seen) > MAX_SEEN:
+        del seen[next(iter(seen))]
 
 
 @callback
