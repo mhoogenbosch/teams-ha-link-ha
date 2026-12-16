@@ -382,7 +382,33 @@ async def test_too_many_discovery_flows(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "too_many_discoveries"
-    assert "one_more" not in async_seen_infos(hass)
+    # N1: the PC is still remembered, so the user can add it by hand.
+    assert "one_more" in async_seen_infos(hass)
+
+
+async def test_flow_limit_does_not_hide_a_real_pc(hass: HomeAssistant) -> None:
+    """N1: fake retained topics fill the flow limit; a real PC stays addable."""
+    for index in range(MAX_DISCOVERY_FLOWS):
+        await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_MQTT},
+            data=discovery(
+                info_payload(device_id=f"fake_{index}"),
+                f"teamshalink/fake_{index}/info",
+            ),
+        )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(info_payload())
+    )
+    assert result["reason"] == "too_many_discoveries"
+
+    with _patch_mqtt_ready(), _patch_scan_unused():
+        result = await _start_pc_step(hass)
+    assert DEVICE_ID in _options(result)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_removing_a_pc_forgets_its_info(
