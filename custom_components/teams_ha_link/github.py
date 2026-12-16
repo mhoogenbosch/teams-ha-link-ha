@@ -24,13 +24,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .const import (
-    DOMAIN,
-    RELEASE_HTML_PREFIX,
-    RELEASE_POLL_INTERVAL,
-    RELEASES_PAGE_URL,
-    RELEASES_URL,
-)
+from .const import DOMAIN, RELEASE_POLL_INTERVAL, RELEASES_PAGE_URL, RELEASES_URL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,8 +47,8 @@ def pick_latest(releases: Any) -> LatestRelease | None:
     """Pick the highest stable release from a GitHub `releases` list.
 
     Drafts and prereleases never count as latest, and neither do tags that are not a
-    plain version number. A release link that does not point to the app's own release
-    pages is replaced by the plain releases page.
+    plain version number. The release link is built from the validated tag; the
+    `html_url` GitHub sends is ignored.
     """
     if not isinstance(releases, list):
         return None
@@ -68,9 +62,8 @@ def pick_latest(releases: Any) -> LatestRelease | None:
         if not isinstance(tag, str) or (match := _STABLE_TAG_RE.fullmatch(tag)) is None:
             continue
         parsed = (int(match[1]), int(match[2]), int(match[3] or 0))
-        url = release.get("html_url")
-        if not isinstance(url, str) or not url.startswith(RELEASE_HTML_PREFIX):
-            url = RELEASES_PAGE_URL
+        # Never the API's html_url: the link is built from the validated tag only.
+        url = f"{RELEASES_PAGE_URL}/tag/{tag}"
         version = tag[1:] if tag[:1] in ("v", "V") else tag
         if best is None or parsed > best[0]:
             best = (parsed, LatestRelease(version=version, url=url))

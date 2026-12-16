@@ -57,18 +57,32 @@ def test_pick_latest_needs_a_plain_stable_tag(tag: str) -> None:
 @pytest.mark.parametrize(
     "url",
     [
+        "https://github.com/mhoogenbosch/teams-ha-link/releases/tag/v6.6.6",
         "https://evil.example/mhoogenbosch/teams-ha-link/releases/tag/v1.0.0",
         "https://github.com/mhoogenbosch/teams-ha-link-evil/releases/tag/v1.0.0",
         "javascript:alert(1)",
         None,
     ],
 )
-def test_pick_latest_replaces_foreign_links(url: str | None) -> None:
+def test_pick_latest_ignores_the_api_link(url: str | None) -> None:
+    """N4: the link is built from the validated tag, never taken from the API."""
     item = release("v1.0.0")
     item["html_url"] = url
     latest = pick_latest([item])
     assert latest is not None
-    assert latest.url == "https://github.com/mhoogenbosch/teams-ha-link/releases"
+    assert (
+        latest.url
+        == "https://github.com/mhoogenbosch/teams-ha-link/releases/tag/v1.0.0"
+    )
+
+
+def test_pick_latest_ignores_a_lookalike_own_link() -> None:
+    """N4: even a link inside the app's releases is not trusted (other tag, query)."""
+    item = release("v1.0.0")
+    item["html_url"] = (
+        "https://github.com/mhoogenbosch/teams-ha-link/releases/download/x/evil.exe"
+    )
+    assert pick_latest([item]).url.endswith("/releases/tag/v1.0.0")
 
 
 async def test_coordinator_survives_odd_json(
