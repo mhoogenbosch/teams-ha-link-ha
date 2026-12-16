@@ -32,7 +32,7 @@
           "devices": "PCs"
         },
         "data_description": {
-          "person": "The person the sensor belongs to. Its entity ID becomes binary_sensor.<person>_in_meeting_on_any_device.",
+          "person": "The person the sensor belongs to. For person.martijn the entity ID becomes binary_sensor.martijn_in_meeting_on_any_device.",
           "devices": "The PCs this person uses."
         }
       }

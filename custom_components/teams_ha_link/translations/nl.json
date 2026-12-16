@@ -32,7 +32,7 @@
           "devices": "Pc's"
         },
         "data_description": {
-          "person": "De persoon bij wie de sensor hoort. De entiteits-ID wordt binary_sensor.<persoon>_in_meeting_on_any_device.",
+          "person": "De persoon bij wie de sensor hoort. Voor person.martijn wordt de entiteits-ID binary_sensor.martijn_in_meeting_on_any_device.",
           "devices": "De pc's die deze persoon gebruikt."
         }
       }
