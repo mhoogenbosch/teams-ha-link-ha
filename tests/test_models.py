@@ -218,3 +218,48 @@ def test_names_are_reduced_to_a_safe_set(name: str, expected: str | None) -> Non
     info = parse_info(info_payload(name=name))
     assert info is not None
     assert info.name == expected
+
+
+# --- N2: the version suffix is dot-separated alphanumeric parts --------------------------
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["0.1.0-", "0.1.0-.x", "0.1.0-a.", "0.1.0-a..b", "0.1.0-a_b", "0.1.0+-x"],
+)
+def test_version_suffix_needs_alphanumeric_parts(version: str) -> None:
+    assert parse_info(info_payload(version=version)).version is None
+    assert parse_version(version) is None
+
+
+def test_mqtt_placeholders_are_code_spans_in_descriptions() -> None:
+    """N2: values from MQTT in markdown text are put in backticks."""
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+    import re  # noqa: PLC0415
+
+    folder = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "teams_ha_link"
+        / "translations"
+    )
+    mqtt = "name|version|installed|latest|protocol|title"
+
+    def walk(node: object, key: str = "") -> list[tuple[str, str]]:
+        if isinstance(node, dict):
+            return [pair for k, v in node.items() for pair in walk(v, k)]
+        return [(key, node)] if isinstance(node, str) else []
+
+    checked = 0
+    for path in folder.glob("*.json"):
+        for key, text in walk(json.loads(path.read_text(encoding="utf-8"))):
+            if key not in ("description", "unsupported_protocol"):
+                continue
+            for match in re.finditer(rf"\{{({mqtt})\}}", text):
+                checked += 1
+                start, end = match.span()
+                assert text[start - 1 : start] == "`" and text[end : end + 1] == "`", (
+                    f"{path.name}: {match[0]} not in backticks"
+                )
+    assert checked >= 16

@@ -12,7 +12,7 @@
       },
       "discovery_confirm": {
         "title": "Teams HA Link found",
-        "description": "Add {name} (app version {version})? Its MQTT entities stay as they are; this adds a linked companion device with an update check, repairs, diagnostics and automation triggers."
+        "description": "Add `{name}` (app version `{version}`)? Its MQTT entities stay as they are; this adds a linked companion device with an update check, repairs, diagnostics and automation triggers."
       },
       "pc": {
         "title": "Pick a PC",
@@ -43,7 +43,7 @@
     "abort": {
       "already_configured": "This is already set up.",
       "invalid_discovery_info": "The app's info message could not be read.",
-      "unsupported_protocol": "This app version speaks info protocol {protocol}, but this integration only understands protocol {supported}. Update the integration first.",
+      "unsupported_protocol": "This app version speaks info protocol `{protocol}`, but this integration only understands protocol {supported}. Update the integration first.",
       "no_devices_found": "No PC with Teams HA Link was found on MQTT. Check that the app is running and connected to the same broker.",
       "mqtt_not_available": "The MQTT integration is not set up or not running.",
       "no_pcs_configured": "Add at least one PC first.",
@@ -81,11 +81,11 @@
   "issues": {
     "app_outdated": {
       "title": "Teams HA Link is outdated on {title}",
-      "description": "{title} runs version {installed}, but version {latest} is available. Download the new version from the release page and replace the app's .exe file."
+      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. Download the new version from the release page and replace the app's .exe file."
     },
     "unsupported_protocol": {
       "title": "Teams HA Link on {title} is newer than this integration",
-      "description": "{title} speaks info protocol {protocol}, but this integration only understands protocol {supported}. The app's own MQTT entities keep working; update this integration to get its extra features back in step."
+      "description": "`{title}` speaks info protocol `{protocol}`, but this integration only understands protocol {supported}. The app's own MQTT entities keep working; update this integration to get its extra features back in step."
     }
   },
   "device_automation": {

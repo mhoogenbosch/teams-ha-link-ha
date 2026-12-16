@@ -69,6 +69,11 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   open discovery flows: it is remembered before the limit is checked (N1).
   *NL: Een echte pc blijft handmatig toe te voegen, ook als nep-topics het maximum aan
   open ontdekkingen hebben gevuld.*
+- Values from MQTT and GitHub (PC name, versions, protocol) are shown as code in repairs
+  and the discovery dialog, and a version suffix must be dot-separated letters and
+  digits, such as `-beta.1` (N2).
+  *NL: Waarden uit MQTT en GitHub staan als code in meldingen en het ontdekkingsvenster;
+  een versie-achtervoegsel bestaat alleen uit letters en cijfers met punten ertussen.*
 
 ### Fixed
 
