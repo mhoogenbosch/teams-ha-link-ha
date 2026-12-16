@@ -34,7 +34,8 @@ on top of that. It never replaces or copies the app's own entities.
   none of the PCs gives an answer. Unknown is not the same as "no".
 - **Diagnostics.** The *Download diagnostics* button gives the app's info message (its
   checked fields only), the latest release and the state of all the PC's entities. PC
-  names, device names, person names and device ids are removed, also inside entity ids.
+  names, device names, person names and device ids are removed, also inside entity ids
+  (values of one or two characters are only removed from name fields, not from other text).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in

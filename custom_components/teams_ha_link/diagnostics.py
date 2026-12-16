@@ -3,12 +3,14 @@
 PC names, device names, person names and device ids are personal (often a person's name
 or an asset tag). They are redacted as values of name-like keys, and replaced wherever
 they occur inside other strings and dict keys, such as entity ids and topics. The device
-id is derived from the PC name, so it is replaced too. The info message is dumped from its
+id is derived from the PC name, so it is replaced too. Secrets shorter than three
+characters are only redacted as name values, not inside other text. The info message is dumped from its
 validated fields only, never from the received JSON.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import re
 from typing import Any
 
@@ -39,31 +41,53 @@ def _name_secrets(name: str | None) -> list[tuple[str, str]]:
     return secrets
 
 
+# Shorter secrets are skipped: replacing one or two letters everywhere would shred the
+# dump without protecting anything. Name-like keys are still redacted whole.
+MIN_SECRET_LENGTH = 3
+
+
 def _scrub(value: Any, secrets: list[tuple[str, str]]) -> Any:
     """Replace every secret substring (case-insensitive) in all strings and dict keys.
 
-    Longest secrets first, so a name that contains another secret is replaced whole.
+    One combined regex, longest secret first, replaced in a single pass: a name that
+    contains another secret is replaced whole, and a placeholder that was just put in
+    is never scrubbed again.
     """
-    ordered = sorted(
-        {s for s in secrets if s[0]}, key=lambda item: len(item[0]), reverse=True
-    )
-    return _scrub_ordered(value, ordered)
-
-
-def _scrub_ordered(value: Any, secrets: list[tuple[str, str]]) -> Any:
-    if isinstance(value, str):
-        for secret, replacement in secrets:
-            value = re.sub(re.escape(secret), replacement, value, flags=re.IGNORECASE)
+    replacements: dict[str, str] = {}
+    for secret, replacement in sorted(
+        secrets, key=lambda item: len(item[0]), reverse=True
+    ):
+        if len(secret) >= MIN_SECRET_LENGTH:
+            replacements.setdefault(secret.casefold(), replacement)
+    if not replacements:
         return value
+    pattern = re.compile(
+        "|".join(re.escape(secret) for secret in replacements), re.IGNORECASE
+    )
+
+    def replace(match: re.Match[str]) -> str:
+        return replacements.get(match[0].casefold(), REDACTED)
+
+    return _scrub_with(value, lambda text: pattern.sub(replace, text))
+
+
+def _scrub_with(value: Any, scrub: Callable[[str], str]) -> Any:
+    if isinstance(value, str):
+        return scrub(value)
     if isinstance(value, dict):
-        return {
-            _scrub_ordered(k, secrets) if isinstance(k, str) else k: _scrub_ordered(
-                v, secrets
-            )
-            for k, v in value.items()
-        }
+        result: dict[Any, Any] = {}
+        for key, item in value.items():
+            new_key = scrub(key) if isinstance(key, str) else key
+            if new_key in result:
+                # Two keys that differ only in a secret: keep both.
+                suffix = 2
+                while f"{new_key}_{suffix}" in result:
+                    suffix += 1
+                new_key = f"{new_key}_{suffix}"
+            result[new_key] = _scrub_with(item, scrub)
+        return result
     if isinstance(value, (list, tuple)):
-        return [_scrub_ordered(v, secrets) for v in value]
+        return [_scrub_with(item, scrub) for item in value]
     return value
 
 
