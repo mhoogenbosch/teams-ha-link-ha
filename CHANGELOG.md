@@ -50,6 +50,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   and recreated while the integration is running, not only when it appears after setup (L5).
   *NL: Het companion-apparaat koppelt zich ook opnieuw aan het MQTT-apparaat als dat
   tijdens het draaien wordt verwijderd en opnieuw aangemaakt.*
+- Device triggers keep working when the app's entity is renamed while the automation is
+  running; before, they only followed a rename made before the automation was loaded (L6).
+  *NL: Apparaattriggers blijven werken als je de entiteit hernoemt terwijl de automation
+  draait; eerder volgden ze alleen een hernoeming van vÃ³Ã³r het laden.*
 
 ### Fixed
 

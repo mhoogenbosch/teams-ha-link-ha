@@ -15,7 +15,7 @@ from homeassistant.components import automation
 from homeassistant.components.device_automation import DeviceAutomationType
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from .conftest import DEVICE_ID, RELEASES_URL, release
@@ -96,6 +96,10 @@ async def test_get_conditions(hass: HomeAssistant, device: dr.DeviceEntry) -> No
         "is_muted",
         "is_unmuted",
     }
+
+
+def _fired(service_calls: list[ServiceCall]) -> int:
+    return sum(call.domain == "test" for call in service_calls)
 
 
 def _trigger_automation(device_id: str, trigger_type: str) -> dict:
@@ -184,21 +188,46 @@ async def test_unknown_does_not_trigger(
 async def test_triggers_survive_entity_rename(
     hass: HomeAssistant, device: dr.DeviceEntry, service_calls: list[ServiceCall]
 ) -> None:
-    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-
-    er.async_get(hass).async_update_entity(
-        MEETING, new_entity_id="binary_sensor.office_pc_meeting"
-    )
-    hass.states.async_set("binary_sensor.office_pc_meeting", STATE_OFF)
+    """L6: renaming the entity AFTER the automation is set up keeps it working."""
+    hass.states.async_set(MEETING, STATE_OFF)
     assert await async_setup_component(
         hass,
         automation.DOMAIN,
         {automation.DOMAIN: [_trigger_automation(device.id, "meeting_started")]},
     )
     await hass.async_block_till_done()
-    hass.states.async_set("binary_sensor.office_pc_meeting", STATE_ON)
+
+    for new_id in ("binary_sensor.office_pc_meeting", "binary_sensor.desk_meeting"):
+        er.async_get(hass).async_update_entity(
+            er.async_get(hass).async_get_entity_id(
+                "binary_sensor", "mqtt", f"teamshalink_{DEVICE_ID}_in_meeting"
+            ),
+            new_entity_id=new_id,
+        )
+        await hass.async_block_till_done()
+        hass.states.async_set(new_id, STATE_OFF)
+        await hass.async_block_till_done()
+        hass.states.async_set(new_id, STATE_ON)
+        await hass.async_block_till_done()
+
+    assert _fired(service_calls) == 2
+    # The old entity_id is no longer watched.
+    hass.states.async_set(MEETING, STATE_ON)
     await hass.async_block_till_done()
-    assert len(service_calls) == 1
+    assert _fired(service_calls) == 2
+
+    # Turning the automation off detaches the trigger and its registry listener.
+    await hass.services.async_call(
+        automation.DOMAIN,
+        "turn_off",
+        {"entity_id": "automation.meeting_started"},
+        blocking=True,
+    )
+    hass.states.async_set("binary_sensor.desk_meeting", STATE_OFF)
+    await hass.async_block_till_done()
+    hass.states.async_set("binary_sensor.desk_meeting", STATE_ON)
+    await hass.async_block_till_done()
+    assert _fired(service_calls) == 2
 
 
 @pytest.mark.parametrize(
