@@ -1,0 +1,70 @@
+"""Tests for picking the latest release and polling GitHub."""
+
+from __future__ import annotations
+
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.teams_ha_link.github import (
+    DATA_RELEASES,
+    async_get_release_coordinator,
+    pick_latest,
+)
+from homeassistant.core import HomeAssistant
+
+from .conftest import RELEASES_URL, release
+
+
+def test_pick_latest_skips_drafts_and_prereleases() -> None:
+    latest = pick_latest(
+        [
+            release("v0.3.0", draft=True),
+            release("v0.2.1", prerelease=True),
+            release("v0.2.0"),
+            release("v0.1.0"),
+        ]
+    )
+    assert latest is not None
+    assert latest.version == "0.2.0"
+    assert latest.url.endswith("/v0.2.0")
+
+
+def test_pick_latest_uses_highest_version_not_order() -> None:
+    latest = pick_latest([release("v0.1.0"), release("v0.10.0"), release("v0.9.0")])
+    assert latest is not None
+    assert latest.version == "0.10.0"
+
+
+def test_pick_latest_ignores_junk() -> None:
+    assert pick_latest(None) is None
+    assert pick_latest({"message": "rate limited"}) is None
+    assert pick_latest([]) is None
+    assert pick_latest(["x", {"tag_name": "nightly", "html_url": "u"}]) is None
+    # Missing draft/prerelease flags are not trusted as stable.
+    assert pick_latest([{"tag_name": "v1.0.0", "html_url": "u"}]) is None
+
+
+async def test_coordinator_fetches_and_throttles(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(RELEASES_URL, json=[release("v0.2.0")])
+    coordinator = await async_get_release_coordinator(hass)
+    assert coordinator.data is not None
+    assert coordinator.data.version == "0.2.0"
+    assert aioclient_mock.call_count == 1
+    assert hass.data[DATA_RELEASES] is coordinator
+
+    # A second PC within six hours reuses the data without asking GitHub again.
+    assert await async_get_release_coordinator(hass) is coordinator
+    assert aioclient_mock.call_count == 1
+
+
+async def test_coordinator_handles_http_error(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(RELEASES_URL, status=403, json={"message": "rate limit"})
+    coordinator = await async_get_release_coordinator(hass)
+    assert coordinator.data is None
+    assert not coordinator.last_update_success
+    # Failure does not cause a retry storm: the next PC does not poll again.
+    await async_get_release_coordinator(hass)
+    assert aioclient_mock.call_count == 1

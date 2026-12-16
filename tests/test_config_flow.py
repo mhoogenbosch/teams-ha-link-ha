@@ -1,0 +1,298 @@
+"""Tests for the config flow and the options flow."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Generator
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+)
+from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+
+from custom_components.teams_ha_link.config_flow import async_scan_for_apps
+from custom_components.teams_ha_link.const import (
+    CONF_DEVICE_ID,
+    CONF_DEVICES,
+    CONF_ENTRY_TYPE,
+    CONF_PERSON,
+    DOMAIN,
+    ENTRY_TYPE_PC,
+    ENTRY_TYPE_PERSON,
+)
+from custom_components.teams_ha_link.models import parse_info
+from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
+
+from .conftest import DEVICE_ID, INFO_TOPIC, TITLE, info_payload
+
+
+@pytest.fixture(autouse=True)
+def mock_setup_entry() -> Generator[AsyncMock]:
+    """Do not set entries up: these tests are about the flow only."""
+    with patch(
+        "custom_components.teams_ha_link.async_setup_entry", return_value=True
+    ) as mock:
+        yield mock
+
+
+def discovery(payload: str, topic: str = INFO_TOPIC) -> MqttServiceInfo:
+    """Return the service info the MQTT integration passes to the flow."""
+    return MqttServiceInfo(
+        topic=topic,
+        payload=payload,
+        qos=1,
+        retain=True,
+        subscribed_topic="teamshalink/+/info",
+        timestamp=0,
+    )
+
+
+# --- Discovery -------------------------------------------------------------------------
+
+
+async def test_discovery_creates_entry(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(info_payload())
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "discovery_confirm"
+    assert result["description_placeholders"] == {"name": TITLE, "version": "0.1.0"}
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == TITLE
+    assert result["data"] == {CONF_ENTRY_TYPE: ENTRY_TYPE_PC, CONF_DEVICE_ID: DEVICE_ID}
+    assert result["result"].unique_id == DEVICE_ID
+
+
+@pytest.mark.parametrize("protocol", [2, 0, "1", None])
+async def test_discovery_aborts_on_unsupported_protocol(
+    hass: HomeAssistant, protocol: object
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_MQTT},
+        data=discovery(info_payload(protocol=protocol)),
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "unsupported_protocol"
+    assert result["description_placeholders"]["supported"] == "1"
+
+
+@pytest.mark.parametrize(
+    ("payload", "topic"),
+    [
+        ("", INFO_TOPIC),  # cleared retained message
+        ("not json", INFO_TOPIC),
+        (info_payload(device_id="other_pc"), INFO_TOPIC),  # topic/payload mismatch
+        (info_payload(), "teamshalink/Bad-Id/info"),
+    ],
+)
+async def test_discovery_aborts_on_invalid_info(
+    hass: HomeAssistant, payload: str, topic: str
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(payload, topic)
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "invalid_discovery_info"
+
+
+async def test_discovery_aborts_when_configured(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    # A new app version changes the info payload; that must not start a new flow.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_MQTT},
+        data=discovery(info_payload(version="0.2.0", protocol=2)),
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+# --- Manual: pick a discovered PC ------------------------------------------------------
+
+
+async def test_user_menu(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["pc", "person"]
+
+
+def _patch_scan(found: dict) -> object:
+    return patch(
+        "custom_components.teams_ha_link.config_flow.async_scan_for_apps",
+        return_value=found,
+    )
+
+
+def _patch_mqtt_ready(ready: bool = True) -> object:
+    return patch(
+        "custom_components.teams_ha_link.config_flow.mqtt.async_wait_for_mqtt_client",
+        return_value=ready,
+    )
+
+
+async def _start_pc_step(hass: HomeAssistant) -> dict:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "pc"}
+    )
+
+
+async def test_manual_pick_creates_entry(hass: HomeAssistant) -> None:
+    found = {
+        DEVICE_ID: parse_info(info_payload()),
+        "laptop": parse_info(info_payload(device_id="laptop", name=None)),
+    }
+    with _patch_mqtt_ready(), _patch_scan(found):
+        result = await _start_pc_step(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "pc"
+    options = result["data_schema"].schema[CONF_DEVICE_ID].config["options"]
+    assert [o["value"] for o in options] == ["laptop", DEVICE_ID]
+    assert options[0]["label"].startswith("Teams HA Link (laptop)")
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == TITLE
+    assert result["data"][CONF_DEVICE_ID] == DEVICE_ID
+
+
+async def test_manual_hides_configured_pcs(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    with _patch_mqtt_ready(), _patch_scan({DEVICE_ID: parse_info(info_payload())}):
+        result = await _start_pc_step(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_devices_found"
+
+
+async def test_manual_aborts_on_unsupported_protocol(hass: HomeAssistant) -> None:
+    with (
+        _patch_mqtt_ready(),
+        _patch_scan({DEVICE_ID: parse_info(info_payload(protocol=2))}),
+    ):
+        result = await _start_pc_step(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "unsupported_protocol"
+    assert result["description_placeholders"] == {"protocol": "2", "supported": "1"}
+
+
+async def test_manual_without_mqtt(hass: HomeAssistant) -> None:
+    with _patch_mqtt_ready(False):
+        result = await _start_pc_step(hass)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "mqtt_not_available"
+
+
+async def test_scan_collects_retained_info(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    task = hass.async_create_task(async_scan_for_apps(hass, timeout=0.5))
+    await asyncio.sleep(0.1)  # let the scan subscribe
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(), retain=True)
+    async_fire_mqtt_message(hass, "teamshalink/other/info", "garbage", retain=True)
+    async_fire_mqtt_message(
+        hass, "teamshalink/third/info", info_payload(device_id="nope"), retain=True
+    )
+    found = await task
+    assert list(found) == [DEVICE_ID]
+    assert found[DEVICE_ID].version == "0.1.0"
+
+
+# --- Person aggregate ------------------------------------------------------------------
+
+
+async def test_person_needs_a_pc(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "person"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_pcs_configured"
+
+
+async def test_person_creates_entry(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    hass.states.async_set("person.martijn", "home", {"friendly_name": "Martijn"})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "person"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "person"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PERSON: "person.martijn", CONF_DEVICES: []}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_DEVICES: "no_devices_selected"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PERSON: "person.martijn", CONF_DEVICES: [DEVICE_ID]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Martijn"
+    assert result["data"] == {
+        CONF_ENTRY_TYPE: ENTRY_TYPE_PERSON,
+        CONF_PERSON: "person.martijn",
+    }
+    assert result["options"] == {CONF_DEVICES: [DEVICE_ID]}
+
+
+async def test_person_options_flow(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    person_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Martijn",
+        unique_id="person_person.martijn",
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_PERSON, CONF_PERSON: "person.martijn"},
+        options={CONF_DEVICES: [DEVICE_ID, "gone_pc"]},
+    )
+    person_entry.add_to_hass(hass)
+    assert not pc_entry.supports_options
+    assert person_entry.supports_options
+
+    result = await hass.config_entries.options.async_init(person_entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    options = result["data_schema"].schema[CONF_DEVICES].config["options"]
+    # A PC that was removed since stays selectable, so saving does not drop it silently.
+    assert {o["value"] for o in options} == {DEVICE_ID, "gone_pc"}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_DEVICES: []}
+    )
+    assert result["errors"] == {CONF_DEVICES: "no_devices_selected"}
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_DEVICES: [DEVICE_ID]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert person_entry.options == {CONF_DEVICES: [DEVICE_ID]}
