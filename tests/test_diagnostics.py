@@ -20,6 +20,8 @@ from custom_components.teams_ha_link.const import (
 )
 from custom_components.teams_ha_link.diagnostics import (
     DEVICE_ID_PLACEHOLDER,
+    _name_secrets,
+    _scrub,
     async_get_config_entry_diagnostics,
 )
 from homeassistant.components.diagnostics import REDACTED
@@ -75,20 +77,44 @@ async def test_pc_diagnostics_are_redacted(
     assert any(e["platform"] == DOMAIN for e in diag["entities"])  # update entity
 
 
-async def test_person_diagnostics(hass: HomeAssistant) -> None:
+async def test_person_diagnostics_are_scrubbed(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    hass.states.async_set("person.martijn", "home", {"friendly_name": "Martijn H"})
     entry = MockConfigEntry(
         domain=DOMAIN,
-        title="Martijn",
+        title="Martijn H",
         data={CONF_ENTRY_TYPE: ENTRY_TYPE_PERSON, CONF_PERSON: "person.martijn"},
-        options={CONF_DEVICES: [DEVICE_ID]},
+        options={CONF_DEVICES: [DEVICE_ID, "home_desktop"]},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    pc_entry.add_to_hass(hass)  # after setup, so only the person entry loads
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
-    assert diag["entry"]["title"] == REDACTED
-    assert diag["entry"]["devices"] == [DEVICE_ID]
+    text = json.dumps(diag).lower()
+    for secret in ("martijn", DEVICE_ID, "home_desktop", PC_NAME.lower()):
+        assert secret not in text
+    assert diag["entry"]["devices"] == ["**device_id_1**", "**device_id_2**"]
     assert diag["entities"][0]["entity_id"] == (
-        "binary_sensor.martijn_in_meeting_on_any_device"
+        "binary_sensor.**person**_in_meeting_on_any_device"
     )
+
+
+def test_scrub_handles_keys_and_any_name_format() -> None:
+    secrets = [
+        *_name_secrets("Office laptop of Ann"),  # not "Teams HA Link (...)"
+        *_name_secrets("Teams HA Link (ANN-PC)"),
+        ("ann_pc", "**device_id**"),
+    ]
+    scrubbed = _scrub(
+        {
+            "ann_pc_history": {"binary_sensor.teamshalink_ann_pc_x": "ANN-PC is on"},
+            "note": "Office laptop of Ann",
+        },
+        secrets,
+    )
+    text = json.dumps(scrubbed)
+    assert "ann" not in text.lower().replace("**", "")
+    assert "**device_id**_history" in scrubbed

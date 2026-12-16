@@ -30,9 +30,9 @@ on top of that. It never replaces or copies the app's own entities.
   `binary_sensor.<person>_in_meeting_on_any_device`. It is on when any of those PCs is in
   a meeting, off when at least one PC says no and none says yes, and unknown only when
   none of the PCs gives an answer. Unknown is not the same as "no".
-- **Diagnostics.** The *Download diagnostics* button gives the app's info message, the
-  latest release and the state of all the PC's entities. The PC name and device name are
-  removed.
+- **Diagnostics.** The *Download diagnostics* button gives the app's info message (its
+  checked fields only), the latest release and the state of all the PC's entities. PC
+  names, device names, person names and device ids are removed, also inside entity ids.
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in
