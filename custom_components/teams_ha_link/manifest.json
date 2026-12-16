@@ -1,6 +1,7 @@
 {
   "domain": "teams_ha_link",
   "name": "Teams HA Link",
+  "categories": ["presence_location", "computers_network.monitoring"],
   "codeowners": ["@mhoogenbosch"],
   "config_flow": true,
   "dependencies": ["mqtt"],
