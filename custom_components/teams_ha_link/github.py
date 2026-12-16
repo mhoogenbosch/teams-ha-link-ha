@@ -10,6 +10,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 import logging
+import re
 from typing import Any
 
 import aiohttp
@@ -20,12 +21,21 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .const import DOMAIN, RELEASE_POLL_INTERVAL, RELEASES_URL
-from .models import parse_version
+from .const import (
+    DOMAIN,
+    RELEASE_HTML_PREFIX,
+    RELEASE_POLL_INTERVAL,
+    RELEASES_PAGE_URL,
+    RELEASES_URL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 DATA_RELEASES: HassKey[ReleaseCoordinator] = HassKey(f"{DOMAIN}_releases")
+
+# A stable release tag: "v1.2.3" or "1.2", nothing before or after (re.fullmatch), and
+# bounded digit runs so int() stays cheap. "v9.9.9-evil" is not a stable 9.9.9.
+_STABLE_TAG_RE = re.compile(r"[vV]?(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +50,8 @@ def pick_latest(releases: Any) -> LatestRelease | None:
     """Pick the highest stable release from a GitHub `releases` list.
 
     Drafts and prereleases never count as latest, and neither do tags that are not a
-    plain version number.
+    plain version number. A release link that does not point to the app's own release
+    pages is replaced by the plain releases page.
     """
     if not isinstance(releases, list):
         return None
@@ -51,13 +62,13 @@ def pick_latest(releases: Any) -> LatestRelease | None:
         if release.get("draft") is not False or release.get("prerelease") is not False:
             continue
         tag = release.get("tag_name")
+        if not isinstance(tag, str) or (match := _STABLE_TAG_RE.fullmatch(tag)) is None:
+            continue
+        parsed = (int(match[1]), int(match[2]), int(match[3] or 0))
         url = release.get("html_url")
-        if not isinstance(tag, str) or not isinstance(url, str):
-            continue
+        if not isinstance(url, str) or not url.startswith(RELEASE_HTML_PREFIX):
+            url = RELEASES_PAGE_URL
         version = tag[1:] if tag[:1] in ("v", "V") else tag
-        parsed = parse_version(version)
-        if parsed is None:
-            continue
         if best is None or parsed > best[0]:
             best = (parsed, LatestRelease(version=version, url=url))
     return best[1] if best else None
@@ -94,9 +105,9 @@ class ReleaseCoordinator(DataUpdateCoordinator[LatestRelease | None]):
                 if resp.status != 200:
                     raise UpdateFailed(f"GitHub returned HTTP {resp.status}")
                 data = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            return pick_latest(data)
+        except (aiohttp.ClientError, TimeoutError, ValueError, RecursionError) as err:
             raise UpdateFailed(f"Could not fetch releases: {err}") from err
-        return pick_latest(data)
 
     async def async_refresh_if_due(self) -> None:
         """Refresh unless GitHub was already asked within the poll interval."""

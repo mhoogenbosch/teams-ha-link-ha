@@ -37,6 +37,11 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   ignored and the previous info stays (L2).
   *NL: Alleen een leeg info-bericht wist wat er over een pc bekend is; een onleesbaar
   bericht wordt genegeerd.*
+- GitHub release data is checked: only plain stable tags such as `v1.2.3` count, a
+  release link must point to the app's own release pages, and odd JSON no longer causes
+  a traceback (L3).
+  *NL: Releasegegevens van GitHub worden gecontroleerd: alleen gewone versietags tellen en
+  links moeten naar de eigen releasepagina's wijzen.*
 
 ### Fixed
 
