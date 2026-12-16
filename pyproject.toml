@@ -1,0 +1,47 @@
+[project]
+name = "teams-ha-link-ha"
+version = "0.1.0"
+description = "Home Assistant companion integration for the Teams HA Link Windows tray app"
+license = "MIT"
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+  "B",    # bugbear
+  "C4",   # comprehensions
+  "D",    # docstrings
+  "E",    # pycodestyle
+  "F",    # pyflakes
+  "I",    # isort
+  "PL",   # pylint
+  "RUF",  # ruff
+  "SIM",  # simplify
+  "UP",   # pyupgrade
+  "W",    # pycodestyle warnings
+]
+ignore = [
+  "D202",    # blank line after docstring is fine
+  "D203",    # conflicts with D211
+  "D213",    # conflicts with D212
+  "E501",    # the formatter handles line length
+  "PLR0913", # HA callbacks have many arguments
+  "PLR2004", # magic values are fine in tests and small helpers
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "PLR0915", "PLR0917"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "homeassistant"]
+combine-as-imports = true
+split-on-trailing-comma = false
