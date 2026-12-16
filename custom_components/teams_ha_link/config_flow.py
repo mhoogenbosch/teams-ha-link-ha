@@ -132,8 +132,10 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         self._device_id = device_id
         self._info = info
         self.context["title_placeholders"] = {"name": _pc_title(device_id, info)}
-        # Lets the manual step list this PC too (see _async_known_apps).
-        self.context[CONTEXT_APP_INFO] = info.raw
+        # Lets the manual step list this PC too (see _async_known_apps). Only the
+        # validated fields: the flow context is serialised for every integration's
+        # flow list, so hostile JSON must never land here.
+        self.context[CONTEXT_APP_INFO] = info.as_dict()
         return await self.async_step_discovery_confirm()
 
     async def async_step_discovery_confirm(
