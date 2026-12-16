@@ -1,0 +1,298 @@
+"""Config flow for Teams HA Link.
+
+Two kinds of config entries:
+* a PC: one entry per app install (`device_id`), found through MQTT discovery of the
+  retained `teamshalink/<device_id>/info` topic, or picked by hand from the PCs seen on MQTT;
+* a person: a helper that combines the "In meeting" sensors of one or more PCs into
+  `binary_sensor.<person>_in_meeting_on_any_device`. Its PCs are changed in the options flow.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import probatio as vol
+
+from homeassistant.components import mqtt
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import HomeAssistant, callback, split_entity_id
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
+from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
+
+from .const import (
+    CONF_DEVICE_ID,
+    CONF_DEVICES,
+    CONF_ENTRY_TYPE,
+    CONF_PERSON,
+    DOMAIN,
+    ENTRY_TYPE_PC,
+    ENTRY_TYPE_PERSON,
+    INFO_TOPIC_WILDCARD,
+    SCAN_SECONDS,
+    SUPPORTED_PROTOCOL,
+)
+from .models import AppInfo, device_id_from_topic, parse_info
+
+
+async def async_scan_for_apps(
+    hass: HomeAssistant, timeout: float = SCAN_SECONDS
+) -> dict[str, AppInfo]:
+    """Listen briefly for retained `info` messages and return them by device id."""
+    found: dict[str, AppInfo] = {}
+
+    @callback
+    def message_received(msg: mqtt.ReceiveMessage) -> None:
+        device_id = device_id_from_topic(msg.topic)
+        info = parse_info(msg.payload)
+        if device_id is None or info is None:
+            return
+        if info.device_id not in (None, device_id):
+            return
+        found[device_id] = info
+
+    unsubscribe = await mqtt.async_subscribe(
+        hass, INFO_TOPIC_WILDCARD, message_received
+    )
+    try:
+        await asyncio.sleep(timeout)
+    finally:
+        unsubscribe()
+    return found
+
+
+def _pc_title(device_id: str, info: AppInfo) -> str:
+    return info.name or f"Teams HA Link ({device_id})"
+
+
+class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle a config flow for Teams HA Link."""
+
+    VERSION = 1
+    MINOR_VERSION = 1
+
+    def __init__(self) -> None:
+        """Initialise the flow."""
+        self._device_id: str | None = None
+        self._info: AppInfo | None = None
+        self._found: dict[str, AppInfo] = {}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> PersonOptionsFlow:
+        """Return the options flow (person entries only)."""
+        return PersonOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_supports_options_flow(cls, config_entry: ConfigEntry) -> bool:
+        """Only person entries have options."""
+        return config_entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_PERSON
+
+    # --- PC: automatic discovery -------------------------------------------------------
+
+    async def async_step_mqtt(
+        self, discovery_info: MqttServiceInfo
+    ) -> ConfigFlowResult:
+        """Handle a retained `info` message found by MQTT discovery."""
+        device_id = device_id_from_topic(discovery_info.topic)
+        if device_id is None:
+            return self.async_abort(reason="invalid_discovery_info")
+        info = parse_info(discovery_info.payload)
+        if info is None or info.device_id not in (None, device_id):
+            return self.async_abort(reason="invalid_discovery_info")
+
+        await self.async_set_unique_id(device_id)
+        self._abort_if_unique_id_configured()
+        if (abort := self._abort_if_unsupported(info)) is not None:
+            return abort
+
+        self._device_id = device_id
+        self._info = info
+        self.context["title_placeholders"] = {"name": _pc_title(device_id, info)}
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_discovery_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask the user to confirm a discovered PC."""
+        assert self._device_id is not None and self._info is not None
+        if user_input is not None:
+            return self._create_pc_entry(self._device_id, self._info)
+        self._set_confirm_only()
+        return self.async_show_form(
+            step_id="discovery_confirm",
+            description_placeholders={
+                "name": _pc_title(self._device_id, self._info),
+                "version": self._info.version or "?",
+            },
+        )
+
+    # --- Manual -------------------------------------------------------------------------
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Let the user choose between adding a PC and a person."""
+        return self.async_show_menu(step_id="user", menu_options=["pc", "person"])
+
+    async def async_step_pc(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick one of the PCs that announce themselves on MQTT."""
+        if user_input is not None:
+            device_id = user_input[CONF_DEVICE_ID]
+            info = self._found.get(device_id)
+            if info is None:
+                return self.async_abort(reason="no_devices_found")
+            await self.async_set_unique_id(device_id, raise_on_progress=False)
+            self._abort_if_unique_id_configured()
+            if (abort := self._abort_if_unsupported(info)) is not None:
+                return abort
+            return self._create_pc_entry(device_id, info)
+
+        if not await mqtt.async_wait_for_mqtt_client(self.hass):
+            return self.async_abort(reason="mqtt_not_available")
+        configured = self._async_current_ids(include_ignore=False)
+        found = await async_scan_for_apps(self.hass)
+        self._found = {k: v for k, v in found.items() if k not in configured}
+        if not self._found:
+            return self.async_abort(reason="no_devices_found")
+
+        options = [
+            SelectOptionDict(
+                value=device_id,
+                label=f"{_pc_title(device_id, info)} - {info.version or '?'}",
+            )
+            for device_id, info in sorted(self._found.items())
+        ]
+        return self.async_show_form(
+            step_id="pc",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_DEVICE_ID): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options, mode=SelectSelectorMode.LIST
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_person(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Create a person aggregate over one or more PCs."""
+        pcs = _pc_options(self.hass)
+        if not pcs:
+            return self.async_abort(reason="no_pcs_configured")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            person: str = user_input[CONF_PERSON]
+            devices: list[str] = user_input.get(CONF_DEVICES, [])
+            if not devices:
+                errors[CONF_DEVICES] = "no_devices_selected"
+            else:
+                await self.async_set_unique_id(f"person_{person}")
+                self._abort_if_unique_id_configured()
+                state = self.hass.states.get(person)
+                title = state.name if state else split_entity_id(person)[1]
+                return self.async_create_entry(
+                    title=title,
+                    data={CONF_ENTRY_TYPE: ENTRY_TYPE_PERSON, CONF_PERSON: person},
+                    options={CONF_DEVICES: devices},
+                )
+        return self.async_show_form(
+            step_id="person",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_PERSON): EntitySelector(
+                        EntitySelectorConfig(domain="person")
+                    ),
+                    vol.Required(CONF_DEVICES): _devices_selector(pcs),
+                }
+            ),
+            errors=errors,
+        )
+
+    # --- Helpers ------------------------------------------------------------------------
+
+    def _abort_if_unsupported(self, info: AppInfo) -> ConfigFlowResult | None:
+        if info.protocol_supported:
+            return None
+        return self.async_abort(
+            reason="unsupported_protocol",
+            description_placeholders={
+                "protocol": str(info.protocol) if info.protocol is not None else "?",
+                "supported": str(SUPPORTED_PROTOCOL),
+            },
+        )
+
+    def _create_pc_entry(self, device_id: str, info: AppInfo) -> ConfigFlowResult:
+        return self.async_create_entry(
+            title=_pc_title(device_id, info),
+            data={CONF_ENTRY_TYPE: ENTRY_TYPE_PC, CONF_DEVICE_ID: device_id},
+        )
+
+
+def _pc_options(hass: HomeAssistant) -> list[SelectOptionDict]:
+    """Return the configured PCs as select options."""
+    return sorted(
+        (
+            SelectOptionDict(value=entry.data[CONF_DEVICE_ID], label=entry.title)
+            for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+            if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_PC
+        ),
+        key=lambda option: option["label"],
+    )
+
+
+def _devices_selector(options: list[SelectOptionDict]) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options, multiple=True, mode=SelectSelectorMode.LIST
+        )
+    )
+
+
+class PersonOptionsFlow(OptionsFlowWithReload):
+    """Change which PCs count for a person."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the PC list."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get(CONF_DEVICES):
+                errors[CONF_DEVICES] = "no_devices_selected"
+            else:
+                return self.async_create_entry(
+                    data={CONF_DEVICES: user_input[CONF_DEVICES]}
+                )
+        pcs = _pc_options(self.hass)
+        known = {option["value"] for option in pcs}
+        # Keep PCs that were removed since, so saving does not silently drop them.
+        for device_id in self.config_entry.options.get(CONF_DEVICES, []):
+            if device_id not in known:
+                pcs.append(SelectOptionDict(value=device_id, label=device_id))
+        schema = vol.Schema({vol.Required(CONF_DEVICES): _devices_selector(pcs)})
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, self.config_entry.options
+            ),
+            errors=errors,
+        )

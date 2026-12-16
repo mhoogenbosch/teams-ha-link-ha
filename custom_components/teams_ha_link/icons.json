@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "in_meeting_on_any_device": {
+        "default": "mdi:account-group-outline",
+        "state": {
+          "on": "mdi:account-group"
+        }
+      }
+    }
+  }
+}

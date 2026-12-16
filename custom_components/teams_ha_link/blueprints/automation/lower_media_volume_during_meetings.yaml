@@ -1,0 +1,90 @@
+blueprint:
+  name: Teams HA Link - lower media volume during meetings
+  description: >-
+    Lowers the volume of one or more media players while someone is in a Teams
+    meeting, and raises it again afterwards. A player that is already quieter is
+    left alone, and after the meeting only players that are still at the meeting
+    volume are raised, so a volume someone changed in between is respected.
+  domain: automation
+  author: Martijn Hoogenbosch
+  source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/custom_components/teams_ha_link/blueprints/automation/lower_media_volume_during_meetings.yaml
+  homeassistant:
+    min_version: 2026.10.0
+  input:
+    meeting_sensor:
+      name: Meeting sensor
+      description: The "In meeting" sensor of a PC, or a person's aggregate sensor.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    media_players:
+      name: Media players
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: media_player
+    meeting_volume:
+      name: Volume during a meeting
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    normal_volume:
+      name: Volume after the meeting
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+
+# queued: a quick end-start sequence is handled in order.
+mode: queued
+max_exceeded: silent
+
+triggers:
+  # Only real answers trigger; unknown/unavailable change nothing.
+  - trigger: state
+    entity_id: !input meeting_sensor
+    to: ["on", "off"]
+
+variables:
+  players: !input media_players
+  meeting_volume_input: !input meeting_volume
+  normal_volume_input: !input normal_volume
+  meeting_level: "{{ (meeting_volume_input | float(10)) / 100 }}"
+  normal_level: "{{ (normal_volume_input | float(30)) / 100 }}"
+
+actions:
+  - repeat:
+      for_each: "{{ players if players is list else [players] }}"
+      sequence:
+        - variables:
+            current: "{{ state_attr(repeat.item, 'volume_level') }}"
+        - choose:
+            - conditions:
+                - condition: template
+                  value_template: >-
+                    {{ trigger.to_state.state == 'on' and current is number
+                       and current > meeting_level }}
+              sequence:
+                - action: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: "{{ meeting_level }}"
+            - conditions:
+                - condition: template
+                  value_template: >-
+                    {{ trigger.to_state.state == 'off' and current is number
+                       and (current - meeting_level) | abs < 0.015 }}
+              sequence:
+                - action: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: "{{ normal_level }}"

@@ -1,0 +1,118 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Teams HA Link",
+        "description": "What would you like to add?",
+        "menu_options": {
+          "pc": "A PC running Teams HA Link",
+          "person": "A person: \"in a meeting on any device\""
+        }
+      },
+      "discovery_confirm": {
+        "title": "Teams HA Link found",
+        "description": "Add {name} (app version {version})? Its MQTT entities stay as they are; this adds a linked companion device with an update check, repairs, diagnostics and automation triggers."
+      },
+      "pc": {
+        "title": "Pick a PC",
+        "description": "These PCs announce Teams HA Link on MQTT.",
+        "data": {
+          "device_id": "PC"
+        },
+        "data_description": {
+          "device_id": "The PC to add. PCs that are already added are not listed."
+        }
+      },
+      "person": {
+        "title": "Person",
+        "description": "Creates a sensor that is on while this person is in a meeting on any of the chosen PCs.",
+        "data": {
+          "person": "Person",
+          "devices": "PCs"
+        },
+        "data_description": {
+          "person": "The person the sensor belongs to. Its entity ID becomes binary_sensor.<person>_in_meeting_on_any_device.",
+          "devices": "The PCs this person uses."
+        }
+      }
+    },
+    "error": {
+      "no_devices_selected": "Choose at least one PC."
+    },
+    "abort": {
+      "already_configured": "This is already set up.",
+      "invalid_discovery_info": "The app's info message could not be read.",
+      "unsupported_protocol": "This app version speaks info protocol {protocol}, but this integration only understands protocol {supported}. Update the integration first.",
+      "no_devices_found": "No PC with Teams HA Link was found on MQTT. Check that the app is running and connected to the same broker.",
+      "mqtt_not_available": "The MQTT integration is not set up or not running.",
+      "no_pcs_configured": "Add at least one PC first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PCs of this person",
+        "data": {
+          "devices": "PCs"
+        },
+        "data_description": {
+          "devices": "The sensor is on while any of these PCs is in a meeting."
+        }
+      }
+    },
+    "error": {
+      "no_devices_selected": "Choose at least one PC."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "in_meeting_on_any_device": {
+        "name": "{person} in a meeting on any device"
+      }
+    },
+    "update": {
+      "app": {
+        "name": "App"
+      }
+    }
+  },
+  "issues": {
+    "app_outdated": {
+      "title": "Teams HA Link is outdated on {title}",
+      "description": "{title} runs version {installed}, but version {latest} is available. Download the new version from the release page and replace the app's .exe file."
+    },
+    "unsupported_protocol": {
+      "title": "Teams HA Link on {title} is newer than this integration",
+      "description": "{title} speaks info protocol {protocol}, but this integration only understands protocol {supported}. The app's own MQTT entities keep working; update this integration to get its extra features back in step."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "meeting_started": "Meeting started",
+      "meeting_ended": "Meeting ended",
+      "camera_on": "Camera switched on",
+      "camera_off": "Camera switched off",
+      "muted": "Muted in Teams",
+      "unmuted": "Unmuted in Teams"
+    },
+    "condition_type": {
+      "is_in_meeting": "Is in a meeting",
+      "is_not_in_meeting": "Is not in a meeting",
+      "is_camera_on": "Camera is on",
+      "is_camera_off": "Camera is off",
+      "is_muted": "Is muted in Teams",
+      "is_unmuted": "Is not muted in Teams"
+    }
+  },
+  "exceptions": {
+    "mqtt_not_available": {
+      "message": "The MQTT integration is not available yet."
+    }
+  },
+  "device": {
+    "companion": {
+      "name": "{title} companion"
+    }
+  }
+}

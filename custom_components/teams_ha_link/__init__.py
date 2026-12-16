@@ -1,0 +1,180 @@
+"""Teams HA Link companion integration.
+
+Adds to the app's plain MQTT Discovery entities; it never duplicates them. It only listens
+to the retained `teamshalink/<device_id>/info` topic through Home Assistant's own MQTT
+integration: no tokens, and no connections to the PCs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import logging
+
+from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
+
+from .blueprints import async_install_blueprints
+from .const import (
+    COMPANION_MODEL,
+    CONF_DEVICE_ID,
+    CONF_ENTRY_TYPE,
+    DOMAIN,
+    ENTRY_TYPE_PERSON,
+    MANUFACTURER,
+    TOPIC_BASE,
+)
+from .github import (
+    ReleaseCoordinator,
+    async_get_release_coordinator,
+    async_release_coordinator_unused,
+)
+from .helpers import companion_device_identifier, find_mqtt_device
+from .issues import async_delete_issues, async_update_issues
+from .models import AppInfo, parse_info
+
+_LOGGER = logging.getLogger(__name__)
+
+PC_PLATFORMS: list[Platform] = [Platform.UPDATE]
+PERSON_PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
+
+
+@dataclass
+class PcData:
+    """Runtime data of one PC config entry."""
+
+    device_id: str
+    releases: ReleaseCoordinator
+    info: AppInfo | None = None
+    _listeners: list[Callable[[], None]] = field(default_factory=list)
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Call `listener` whenever the info payload changes."""
+        self._listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            self._listeners.remove(listener)
+
+        return remove
+
+    @callback
+    def async_set_info(self, info: AppInfo | None) -> None:
+        """Store a new info payload and notify listeners."""
+        self.info = info
+        for listener in list(self._listeners):
+            listener()
+
+
+type TeamsHaLinkConfigEntry = ConfigEntry[PcData | None]
+
+
+def is_person_entry(entry: ConfigEntry) -> bool:
+    """Return True for a person-aggregate entry, False for a PC entry."""
+    return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_PERSON
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) -> bool:
+    """Set up a PC or a person aggregate."""
+    if is_person_entry(entry):
+        entry.runtime_data = None
+        await hass.config_entries.async_forward_entry_setups(entry, PERSON_PLATFORMS)
+        return True
+
+    if not await mqtt.async_wait_for_mqtt_client(hass):
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN, translation_key="mqtt_not_available"
+        )
+
+    device_id: str = entry.data[CONF_DEVICE_ID]
+    releases = await async_get_release_coordinator(hass)
+    data = PcData(device_id=device_id, releases=releases)
+    entry.runtime_data = data
+
+    # Our own companion device, linked to the device MQTT Discovery created (a device
+    # can only belong to one config entry). See helpers.py.
+    dev_reg = dr.async_get(hass)
+    mqtt_device = find_mqtt_device(hass, device_id)
+    companion = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={companion_device_identifier(device_id)},
+        manufacturer=MANUFACTURER,
+        model=COMPANION_MODEL,
+        translation_key="companion",
+        translation_placeholders={"title": entry.title},
+        via_device_id=mqtt_device.id if mqtt_device else None,
+    )
+
+    @callback
+    def device_registry_updated(
+        event: Event[dr.EventDeviceRegistryUpdatedData],
+    ) -> None:
+        if (mqtt_dev := find_mqtt_device(hass, device_id)) is None:
+            return
+        current = dev_reg.async_get(companion.id)
+        if current is not None and current.via_device_id != mqtt_dev.id:
+            dev_reg.async_update_device(companion.id, via_device_id=mqtt_dev.id)
+
+    if mqtt_device is None:
+        entry.async_on_unload(
+            hass.bus.async_listen(
+                dr.EVENT_DEVICE_REGISTRY_UPDATED,
+                device_registry_updated,
+                event_filter=_is_device_created,
+            )
+        )
+
+    @callback
+    def update_issues() -> None:
+        async_update_issues(hass, device_id, entry.title, data.info, releases.data)
+
+    entry.async_on_unload(data.async_add_listener(update_issues))
+    entry.async_on_unload(releases.async_add_listener(update_issues))
+
+    @callback
+    def info_received(msg: mqtt.ReceiveMessage) -> None:
+        info = parse_info(msg.payload)
+        if info is not None and info.device_id not in (None, device_id):
+            _LOGGER.debug("Ignoring info with a mismatching device id on %s", msg.topic)
+            return
+        # An empty payload means the app moved to another device id or was removed.
+        data.async_set_info(info)
+
+    entry.async_on_unload(
+        await mqtt.async_subscribe(
+            hass, f"{TOPIC_BASE}/{device_id}/info", info_received, qos=1
+        )
+    )
+
+    await hass.config_entries.async_forward_entry_setups(entry, PC_PLATFORMS)
+    await async_install_blueprints(hass)
+    return True
+
+
+@callback
+def _is_device_created(event_data: dr.EventDeviceRegistryUpdatedData) -> bool:
+    return event_data["action"] == "create"
+
+
+async def async_unload_entry(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry
+) -> bool:
+    """Unload a config entry."""
+    if is_person_entry(entry):
+        return await hass.config_entries.async_unload_platforms(entry, PERSON_PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PC_PLATFORMS)
+    if unloaded:
+        async_delete_issues(hass, entry.data[CONF_DEVICE_ID])
+        other_pcs = [
+            e
+            for e in hass.config_entries.async_loaded_entries(DOMAIN)
+            if e.entry_id != entry.entry_id and not is_person_entry(e)
+        ]
+        if not other_pcs:
+            await async_release_coordinator_unused(hass)
+    return unloaded
