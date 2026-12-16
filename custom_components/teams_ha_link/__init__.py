@@ -116,14 +116,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
         if current is not None and current.via_device_id != mqtt_dev.id:
             dev_reg.async_update_device(companion.id, via_device_id=mqtt_dev.id)
 
-    if mqtt_device is None:
-        entry.async_on_unload(
-            hass.bus.async_listen(
-                dr.EVENT_DEVICE_REGISTRY_UPDATED,
-                device_registry_updated,
-                event_filter=_is_device_created,
-            )
+    # Always listen: the MQTT device can also be removed and recreated (with a
+    # new id) while this entry is loaded, not only appear after setup.
+    entry.async_on_unload(
+        hass.bus.async_listen(
+            dr.EVENT_DEVICE_REGISTRY_UPDATED,
+            device_registry_updated,
+            event_filter=_is_device_created_or_updated,
         )
+    )
 
     @callback
     def update_issues() -> None:
@@ -162,8 +163,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
 
 @callback
-def _is_device_created(event_data: dr.EventDeviceRegistryUpdatedData) -> bool:
-    return event_data["action"] == "create"
+def _is_device_created_or_updated(
+    event_data: dr.EventDeviceRegistryUpdatedData,
+) -> bool:
+    return event_data["action"] in ("create", "update")
 
 
 async def async_unload_entry(

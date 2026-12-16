@@ -80,6 +80,27 @@ async def test_links_mqtt_device_that_appears_later(
     assert dev_reg.async_get(companion.id).via_device_id == mqtt_device.id
 
 
+async def test_relinks_mqtt_device_that_is_recreated(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """L5: the via link follows the MQTT device even if it existed at setup."""
+    first = add_mqtt_device(hass)
+    await _setup(hass, pc_entry, aioclient_mock)
+    dev_reg = dr.async_get(hass)
+    companion = dr.async_entries_for_config_entry(dev_reg, pc_entry.entry_id)[0]
+    assert companion.via_device_id == first.id
+
+    dev_reg.async_remove_device(first.id)
+    await hass.async_block_till_done()
+    assert dev_reg.async_get(companion.id).via_device_id is None
+    second = add_mqtt_device(hass)
+    await hass.async_block_till_done()
+    assert dev_reg.async_get(companion.id).via_device_id == second.id
+
+
 async def test_update_entity_versions(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,

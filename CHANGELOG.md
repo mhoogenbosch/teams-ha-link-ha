@@ -46,6 +46,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   six-hour limit on GitHub requests (L4).
   *NL: Herladen of opnieuw toevoegen van een pc behoudt de releasegegevens en reset de
   grens van zes uur voor GitHub niet meer.*
+- The companion device links to the app's MQTT device again when that device is removed
+  and recreated while the integration is running, not only when it appears after setup (L5).
+  *NL: Het companion-apparaat koppelt zich ook opnieuw aan het MQTT-apparaat als dat
+  tijdens het draaien wordt verwijderd en opnieuw aangemaakt.*
 
 ### Fixed
 
