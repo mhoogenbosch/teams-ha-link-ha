@@ -1,10 +1,12 @@
 """In-memory cache of the last `info` message seen per PC.
 
-The manual "pick a PC" step cannot rely on the broker resending retained messages: Home
-Assistant's MQTT discovery already subscribes to `teamshalink/+/info`, and a second
-subscription to the same topic does not make the broker send the retained messages again
-(issue #2). So the info is remembered where it does arrive: in the discovery step and in
-each PC entry's own subscription.
+The manual "pick a PC" step cannot rely on the broker resending retained messages. Home
+Assistant's MQTT discovery already subscribes to `teamshalink/+/info`, and in issue #2 a
+second subscription to the same topic did not bring the retained messages back. That was
+observed on a live install, not measured in isolation, so the exact cause (broker or HA's
+MQTT client sharing the subscription) is not pinned down. Either way the info is
+remembered where it does arrive: in the discovery step and in each PC entry's own
+subscription.
 """
 
 from __future__ import annotations
