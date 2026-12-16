@@ -53,7 +53,7 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 - Device triggers keep working when the app's entity is renamed while the automation is
   running; before, they only followed a rename made before the automation was loaded (L6).
   *NL: Apparaattriggers blijven werken als je de entiteit hernoemt terwijl de automation
-  draait; eerder volgden ze alleen een hernoeming van vÃ³Ã³r het laden.*
+  draait; eerder volgden ze alleen een hernoeming van vóór het laden.*
 - The person sensor is named after the person's display name, also when the person
   loads later or is renamed; the integration now sets up after `person` (L7).
   *NL: De persoonsensor krijgt de weergavenaam van de persoon, ook als die later laadt of
@@ -61,7 +61,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 - CI hardening: checkouts no longer keep the GitHub token, Dependabot waits seven days
   before proposing a new release, and Ruff is installed with pinned hashes (L8).
   *NL: CI-hardening: checkouts bewaren het GitHub-token niet meer, Dependabot wacht zeven
-  dagen op nieuwe releases en Ruff wordt met vaste hashes geÃ¯nstalleerd.*
+  dagen op nieuwe releases en Ruff wordt met vaste hashes geïnstalleerd.*
+- The release check reads up to 100 releases per request instead of 30, so a long run of
+  pre-releases cannot hide the latest stable release.
+  *NL: De releasecontrole leest tot 100 releases per verzoek in plaats van 30.*
 
 ### Fixed
 

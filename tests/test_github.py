@@ -89,6 +89,9 @@ async def test_coordinator_fetches_and_throttles(
     assert aioclient_mock.call_count == 1
     assert hass.data[DATA_RELEASES] is coordinator
 
+    # NIT: one page of 100, so a run of pre-releases cannot push the stable one out.
+    assert aioclient_mock.mock_calls[0][1].query["per_page"] == "100"
+
     # A second PC within six hours reuses the data without asking GitHub again.
     assert await async_get_release_coordinator(hass) is coordinator
     assert aioclient_mock.call_count == 1
