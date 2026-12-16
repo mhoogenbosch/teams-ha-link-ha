@@ -82,6 +82,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   API sends is no longer used at all (N4).
   *NL: De releaselink wordt opgebouwd uit de gecontroleerde tag; de link uit de GitHub-API
   wordt niet meer gebruikt.*
+- Diagnostics scrub in one pass with a single pattern, longest name first, so a
+  placeholder is never scrubbed again; names shorter than three characters are no longer
+  replaced inside other text, and keys that become equal after scrubbing are both kept
+  (`_2`, `_3`, ...) (N5).
+  *NL: De diagnose filtert in één keer, laat namen korter dan drie tekens in gewone tekst
+  staan en houdt sleutels die na het filteren gelijk worden allebei.*
 
 ### Fixed
 

@@ -118,3 +118,34 @@ def test_scrub_handles_keys_and_any_name_format() -> None:
     text = json.dumps(scrubbed)
     assert "ann" not in text.lower().replace("**", "")
     assert "**device_id**_history" in scrubbed
+
+
+# --- N5: single pass, short secrets skipped, no lost keys -------------------------------
+
+
+def test_scrub_never_rescrubs_a_placeholder() -> None:
+    # "device" and "redacted" are secrets that also occur inside the placeholders.
+    secrets = [("pc-01", "**device_id**"), ("device", "X"), ("redacted", "Y")]
+    assert _scrub("pc-01 / PC-01", secrets) == "**device_id** / **device_id**"
+    assert _scrub("the device", secrets) == "the X"
+
+
+def test_scrub_prefers_the_longest_secret() -> None:
+    secrets = [("ann", "A"), ("ann-laptop", "B")]
+    assert _scrub("ann-laptop and ann", secrets) == "B and A"
+
+
+def test_scrub_skips_very_short_secrets() -> None:
+    secrets = [("a", "**x**"), ("pc", "**y**"), ("abc", "**z**")]
+    assert _scrub("a pc abc", secrets) == "a pc **z**"
+
+
+def test_scrub_keeps_keys_that_collide() -> None:
+    secrets = [("laptop", "**device_id_1**"), ("desktop", "**device_id_1**")]
+    scrubbed = _scrub(
+        {"laptop": 1, "desktop": 2, "**device_id_1**_2": 3, "other": 4}, secrets
+    )
+    assert sorted(scrubbed.values()) == [1, 2, 3, 4]
+    assert scrubbed["**device_id_1**"] == 1
+    assert scrubbed["**device_id_1**_2"] == 2
+    assert scrubbed["**device_id_1**_2_2"] == 3
