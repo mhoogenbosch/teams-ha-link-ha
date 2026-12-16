@@ -88,6 +88,9 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   (`_2`, `_3`, ...) (N5).
   *NL: De diagnose filtert in één keer, laat namen korter dan drie tekens in gewone tekst
   staan en houdt sleutels die na het filteren gelijk worden allebei.*
+- The architecture field of the info message only counts as letters, digits and `_`, at
+  most 32 characters, such as `x64` or `arm64` (N6).
+  *NL: Het architectuurveld telt alleen als letters, cijfers en `_`, hooguit 32 tekens.*
 
 ### Fixed
 

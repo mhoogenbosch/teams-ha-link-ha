@@ -274,3 +274,25 @@ def test_mqtt_placeholders_are_code_spans_in_descriptions() -> None:
 def test_versions_need_ascii_digits(version: str) -> None:
     assert parse_info(info_payload(version=version)).version is None
     assert parse_version(version) is None
+
+
+# --- N6: arch is a plain identifier --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("arch", "expected"),
+    [
+        ("x64", "x64"),
+        ("arm64", "arm64"),
+        ("x86_64", "x86_64"),
+        ("x64](https://evil.example)", None),
+        ("x64 ", None),
+        ("arm-64", None),
+        ("١٢", None),
+        ("a" * 33, None),
+        ("", None),
+        (64, None),
+    ],
+)
+def test_arch_is_a_plain_identifier(arch: object, expected: str | None) -> None:
+    assert parse_info(info_payload(arch=arch)).arch == expected

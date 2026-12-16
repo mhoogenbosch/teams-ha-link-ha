@@ -15,6 +15,7 @@ from .const import MAX_INFO_PAYLOAD, SUPPORTED_PROTOCOL, TOPIC_BASE
 
 _DEVICE_ID_RE = re.compile(r"[a-z0-9_]{1,64}")
 _FEATURE_RE = re.compile(r"[a-z0-9_]{1,64}")
+_ARCH_RE = re.compile(r"[A-Za-z0-9_]{1,32}")  # such as x64, arm64
 _MAX_FEATURES = 64
 _MAX_PROTOCOL = 1000
 # A version as the app publishes it. Matched in full (re.fullmatch), so nothing can
@@ -64,6 +65,12 @@ class AppInfo:
 
 def _str_or_none(value: Any, max_len: int = 128) -> str | None:
     if isinstance(value, str) and 0 < len(value) <= max_len:
+        return value
+    return None
+
+
+def _match_or_none(pattern: re.Pattern[str], value: Any) -> str | None:
+    if isinstance(value, str) and pattern.fullmatch(value):
         return value
     return None
 
@@ -138,7 +145,7 @@ def info_from_dict(data: Any) -> AppInfo | None:
     return AppInfo(
         protocol=protocol,
         version=clean_version(data.get("version")),
-        arch=_str_or_none(data.get("arch"), 32),
+        arch=_match_or_none(_ARCH_RE, data.get("arch")),
         device_id=device_id,
         name=clean_name(data.get("name")),
         features=feature_list,
