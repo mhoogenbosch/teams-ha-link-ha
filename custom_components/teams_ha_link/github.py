@@ -38,7 +38,7 @@ DATA_RELEASES: HassKey[ReleaseCoordinator] = HassKey(f"{DOMAIN}_releases")
 
 # A stable release tag: "v1.2.3" or "1.2", nothing before or after (re.fullmatch), and
 # bounded digit runs so int() stays cheap. "v9.9.9-evil" is not a stable 9.9.9.
-_STABLE_TAG_RE = re.compile(r"[vV]?(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?")
+_STABLE_TAG_RE = re.compile(r"[vV]?([0-9]{1,5})\.([0-9]{1,5})(?:\.([0-9]{1,5}))?")
 
 
 @dataclass(frozen=True, slots=True)

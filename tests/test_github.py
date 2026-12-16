@@ -107,3 +107,9 @@ async def test_coordinator_handles_http_error(
     # Failure does not cause a retry storm: the next PC does not poll again.
     await async_get_release_coordinator(hass)
     assert aioclient_mock.call_count == 1
+
+
+@pytest.mark.parametrize("tag", ["v\u0661.\u0662.\u0663", "v1.\uff12.0"])
+def test_pick_latest_needs_ascii_digits(tag: str) -> None:
+    """N3: unicode digits are not a version."""
+    assert pick_latest([release(tag), release("v0.1.0")]).version == "0.1.0"

@@ -22,7 +22,7 @@ _MAX_PROTOCOL = 1000
 # translations also put them in a code span. The suffix is dot-separated alphanumeric
 # parts (semver pre-release/build style) of at most 32 characters.
 _VERSION_RE = re.compile(
-    r"(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?"
+    r"([0-9]{1,5})\.([0-9]{1,5})(?:\.([0-9]{1,5}))?"
     r"(?P<suffix>[-+][0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?"
 )
 _MAX_VERSION_SUFFIX = 33  # the sign plus 32 characters
