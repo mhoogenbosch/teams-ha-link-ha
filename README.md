@@ -23,8 +23,10 @@ on top of that. It never replaces or copies the app's own entities.
   integration understands.
 - **Automation triggers and conditions.** In the automation editor, pick the PC's
   companion device and choose *Meeting started*, *Meeting ended*, *Camera switched
-  on/off*, *Muted* or *Unmuted*, or the matching conditions. A sensor coming back from
-  `unknown` (for example after a restart) does not count as a meeting starting.
+  on/off*, *Muted* or *Unmuted*, or the matching conditions. Triggers fire only on a
+  real change between on and off. A sensor coming back from `unknown` (for example after
+  a restart) does not count as a meeting starting, and *Meeting ended* does not fire when
+  the PC goes offline during a meeting (on, then unavailable, then off).
 - **"In a meeting on any device" per person.** Add a person, choose their PCs (say a work
   laptop and a home desktop) and you get
   `binary_sensor.<person>_in_meeting_on_any_device`. It is on when any of those PCs is in
@@ -84,7 +86,10 @@ could add.
 
 ## Blueprints
 
-Two automation blueprints live in this repository (not inside the integration). Import them with the button, or paste the raw URL under **Settings → Automations & scenes → Blueprints → Import blueprint**. Both work with a PC's "In meeting" sensor and with a person's "in a meeting on any device" sensor, and both leave things alone while that sensor is unknown or unavailable.
+Two automation blueprints live in this repository (not inside the integration). Import them with the button, or paste the raw URL under **Settings → Automations & scenes → Blueprints → Import blueprint**. Both work with a PC's "In meeting" sensor and with a person's "in a meeting on any device" sensor, and both leave things alone while that sensor is unknown or unavailable. They
+only undo their change on a real "in a meeting" to "not in a meeting" change: if the PC
+goes offline during a meeting, the lamp stays on and the volume stays low until you
+change it.
 
 ### Do-not-disturb lamp
 

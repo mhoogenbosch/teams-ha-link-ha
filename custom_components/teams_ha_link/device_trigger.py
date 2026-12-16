@@ -5,6 +5,10 @@ trigger is attached, by its unique_id, so renaming the entity does not break aut
 Triggers fire only on a real on/off change: a sensor coming back from `unknown` or
 `unavailable` (for example after a Home Assistant restart) does not count as a meeting
 starting or ending.
+
+So "Meeting ended" does not fire when the PC goes offline during a meeting: on, then
+unavailable, then off is not an on -> off change. The same holds for "Camera switched off"
+and "Unmuted".
 """
 
 from __future__ import annotations
