@@ -1,4 +1,131 @@
 # Teams HA Link for Home Assistant
 
-Companion integration for the Windows tray app
-[Teams HA Link](https://github.com/mhoogenbosch/teams-ha-link). Work in progress.
+A small companion integration for the Windows tray app
+[Teams HA Link](https://github.com/mhoogenbosch/teams-ha-link).
+
+The app already works without this integration: it publishes your Teams status over MQTT
+and Home Assistant picks it up through MQTT Discovery. This integration adds a few things
+on top of that. It never replaces or copies the app's own entities.
+
+> Teams HA Link is not affiliated with, endorsed by or sponsored by Microsoft.
+> "Microsoft Teams" is a trademark of Microsoft Corporation.
+
+## What it adds
+
+- **Automatic discovery.** Every PC running the app announces itself on MQTT. Home
+  Assistant shows it under *Discovered*; one click adds it. You can also add a PC by hand
+  and pick it from the list of PCs seen on MQTT.
+- **Update check.** An update entity per PC shows the installed app version next to the
+  latest release on GitHub. It checks GitHub at most every six hours, without an account
+  or token. Drafts and pre-releases are ignored.
+- **Repairs.** Home Assistant raises a repair issue when a PC runs an app that is a minor
+  version (or more) behind, and when the app speaks a newer protocol than this
+  integration understands.
+- **Automation triggers and conditions.** In the automation editor, pick the PC's
+  companion device and choose *Meeting started*, *Meeting ended*, *Camera switched
+  on/off*, *Muted* or *Unmuted*, or the matching conditions. A sensor coming back from
+  `unknown` (for example after a restart) does not count as a meeting starting.
+- **"In a meeting on any device" per person.** Add a person, choose their PCs (say a work
+  laptop and a home desktop) and you get
+  `binary_sensor.<person>_in_meeting_on_any_device`. It is on when any of those PCs is in
+  a meeting, off when at least one PC says no and none says yes, and unknown only when
+  none of the PCs gives an answer. Unknown is not the same as "no".
+- **Diagnostics.** The *Download diagnostics* button gives the app's info message, the
+  latest release and the state of all the PC's entities. The PC name and device name are
+  removed.
+- **Blueprints.** Two automation blueprints come with the integration and are copied to
+  `blueprints/automation/teams_ha_link/` the first time a PC is set up: a do-not-disturb
+  lamp and lower media volume during meetings. A blueprint you change or delete is left
+  alone.
+- **Brand images.** The integration ships its own icon and logo in
+  `custom_components/teams_ha_link/brand/` (supported since Home Assistant 2026.3), so it
+  shows up with the right artwork without an entry in the brands repository. The images
+  are rendered from the app's artwork with `scripts/render_brand.py`.
+- Dutch and English throughout.
+
+### Devices
+
+Since Home Assistant 2026.10 a device can belong to only one integration. The device that
+MQTT Discovery creates for the app belongs to the MQTT integration, so this integration
+adds a small **companion device** per PC, called "Teams HA Link (*PC name*) companion".
+It holds the update entity and the automation triggers and conditions, and it is linked to
+the app's MQTT device ("connected via"). The app's own entities stay on the MQTT device.
+
+## Requirements
+
+- Home Assistant 2026.10 or newer, with the MQTT integration set up.
+- Teams HA Link 0.1 or newer on each PC, connected to the same MQTT broker.
+
+## Installation (HACS custom repository)
+
+1. In Home Assistant, open **HACS**.
+2. Open the menu (three dots, top right) and choose **Custom repositories**.
+3. Add `https://github.com/mhoogenbosch/teams-ha-link-ha` with type **Integration**.
+4. Search for **Teams HA Link** in HACS, open it and choose **Download**.
+5. Restart Home Assistant.
+6. Running PCs now appear under **Settings → Devices & services → Discovered**. Or choose
+   **Add integration → Teams HA Link → A PC running Teams HA Link**.
+
+To add a person: **Add integration → Teams HA Link → A person**. Change their PCs later
+with **Configure** on that entry.
+
+## Protocol compatibility
+
+The app publishes a retained `teamshalink/<device_id>/info` message with a `protocol`
+number. This integration reads it to stay compatible across versions.
+
+| Info protocol | App versions | This integration | What happens |
+|---|---|---|---|
+| 1 | 0.1 and newer | 0.1 and newer | Everything works. |
+| 2 or higher | future | 0.1 | A new PC cannot be added. An existing PC keeps working with what protocol 1 offers, and a repair issue asks you to update the integration. |
+| missing or invalid | — | 0.1 | Same as above. |
+
+The app's plain MQTT entities keep working whatever the protocol.
+[docs/PROTOCOL-2-PROPOSAL.md](docs/PROTOCOL-2-PROPOSAL.md) sketches what protocol 2
+could add.
+
+## Dashboard card example
+
+A card with the person sensor, one PC's details and a two-week bar chart of meeting
+minutes. Replace the entity ids with your own; the app's entities are called
+`teamshalink_<device_id>_<key>` unless you renamed them.
+
+```yaml
+type: vertical-stack
+cards:
+  - type: tile
+    entity: binary_sensor.martijn_in_meeting_on_any_device
+    name: In a meeting
+  - type: entities
+    title: Work laptop
+    entities:
+      - entity: sensor.teamshalink_work_laptop_presence
+      - entity: binary_sensor.teamshalink_work_laptop_in_meeting
+      - entity: binary_sensor.teamshalink_work_laptop_teams_mic_muted
+      - entity: binary_sensor.teamshalink_work_laptop_video_on
+      - entity: sensor.teamshalink_work_laptop_meeting_minutes_today
+      - entity: sensor.teamshalink_work_laptop_meetings_today
+      - entity: update.teams_ha_link_work_laptop_companion_app
+  - type: statistics-graph
+    title: Meeting minutes per day
+    entities:
+      - sensor.teamshalink_work_laptop_meeting_minutes_total
+    stat_types:
+      - change
+    period: day
+    chart_type: bar
+    days_to_show: 14
+```
+
+The chart uses `meeting_minutes_total`, a lifetime counter, so days spent away from home
+are counted correctly once the laptop reconnects.
+
+## Privacy
+
+The integration only listens to MQTT through Home Assistant's own MQTT integration. It
+holds no tokens and opens no connections to your PCs. The only outside call is the
+public GitHub API for the latest release.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
