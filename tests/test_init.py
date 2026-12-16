@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.teams_ha_link.const import DOMAIN
+from custom_components.teams_ha_link.seen import async_seen_infos
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -114,6 +115,22 @@ async def test_update_entity_versions(
     async_fire_mqtt_message(hass, INFO_TOPIC, "")
     await hass.async_block_till_done()
     assert hass.states.get(UPDATE_ENTITY).state == STATE_UNAVAILABLE
+
+
+async def test_entry_subscription_fills_the_cache(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(version="0.1.3"))
+    await hass.async_block_till_done()
+    assert async_seen_infos(hass)[DEVICE_ID].version == "0.1.3"
+
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    assert DEVICE_ID not in async_seen_infos(hass)
 
 
 async def test_info_for_other_device_is_ignored(

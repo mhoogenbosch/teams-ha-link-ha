@@ -56,9 +56,13 @@ def parse_info(payload: str | bytes | bytearray) -> AppInfo | None:
         data = json.loads(payload)
     except ValueError:
         return None
+    return info_from_dict(data)
+
+
+def info_from_dict(data: Any) -> AppInfo | None:
+    """Build an AppInfo from an already decoded `info` object, or None if it is not one."""
     if not isinstance(data, dict):
         return None
-
     protocol = data.get("protocol")
     if not isinstance(protocol, int) or isinstance(protocol, bool):
         protocol = None

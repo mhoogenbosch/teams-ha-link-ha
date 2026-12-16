@@ -16,6 +16,7 @@ import probatio as vol
 
 from homeassistant.components import mqtt
 from homeassistant.config_entries import (
+    SOURCE_MQTT,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -44,7 +45,8 @@ from .const import (
     SCAN_SECONDS,
     SUPPORTED_PROTOCOL,
 )
-from .models import AppInfo, device_id_from_topic, parse_info
+from .models import AppInfo, device_id_from_topic, info_from_dict, parse_info
+from .seen import async_remember_info, async_seen_infos
 
 
 async def async_scan_for_apps(
@@ -71,6 +73,10 @@ async def async_scan_for_apps(
     finally:
         unsubscribe()
     return found
+
+
+# Flow context key holding a discovered PC's info payload.
+CONTEXT_APP_INFO = "app_info"
 
 
 def _pc_title(device_id: str, info: AppInfo) -> str:
@@ -112,7 +118,11 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="invalid_discovery_info")
         info = parse_info(discovery_info.payload)
         if info is None or info.device_id not in (None, device_id):
+            if not discovery_info.payload:
+                # Cleared retained message: the app moved or was removed.
+                async_remember_info(self.hass, device_id, None)
             return self.async_abort(reason="invalid_discovery_info")
+        async_remember_info(self.hass, device_id, info)
 
         await self.async_set_unique_id(device_id)
         self._abort_if_unique_id_configured()
@@ -122,6 +132,8 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         self._device_id = device_id
         self._info = info
         self.context["title_placeholders"] = {"name": _pc_title(device_id, info)}
+        # Lets the manual step list this PC too (see _async_known_apps).
+        self.context[CONTEXT_APP_INFO] = info.raw
         return await self.async_step_discovery_confirm()
 
     async def async_step_discovery_confirm(
@@ -166,8 +178,13 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         if not await mqtt.async_wait_for_mqtt_client(self.hass):
             return self.async_abort(reason="mqtt_not_available")
         configured = self._async_current_ids(include_ignore=False)
-        found = await async_scan_for_apps(self.hass)
+        found = self._async_known_apps()
         self._found = {k: v for k, v in found.items() if k not in configured}
+        if not self._found:
+            # Fallback only: a fresh subscription gets retained messages just when no
+            # other subscriber (such as MQTT discovery) already holds the topic.
+            found = await async_scan_for_apps(self.hass)
+            self._found = {k: v for k, v in found.items() if k not in configured}
         if not self._found:
             return self.async_abort(reason="no_devices_found")
 
@@ -228,6 +245,20 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     # --- Helpers ------------------------------------------------------------------------
+
+    @callback
+    def _async_known_apps(self) -> dict[str, AppInfo]:
+        """PCs already seen: the info cache plus discovery flows in progress."""
+        found = async_seen_infos(self.hass)
+        for flow in self._async_in_progress(include_uninitialized=True):
+            context = flow["context"]
+            device_id = context.get("unique_id")
+            if context.get("source") != SOURCE_MQTT or not isinstance(device_id, str):
+                continue
+            info = info_from_dict(context.get(CONTEXT_APP_INFO))
+            if info is not None and device_id not in found:
+                found[device_id] = info
+        return found
 
     def _abort_if_unsupported(self, info: AppInfo) -> ConfigFlowResult | None:
         if info.protocol_supported:

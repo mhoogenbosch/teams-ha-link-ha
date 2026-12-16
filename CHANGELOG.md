@@ -4,6 +4,14 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ## Unreleased
 
+### Fixed
+
+- Adding a PC by hand no longer says "no PC found" while PCs are on MQTT (#2). The list
+  now comes from the info messages the integration has already seen and from discovery
+  flows in progress; a short live scan is only the fallback.
+  *NL: Handmatig een pc toevoegen vindt nu ook pc's die MQTT-discovery al zag, in plaats
+  van "geen pc gevonden" te melden.*
+
 ### New
 
 - Automatic discovery of PCs running Teams HA Link through their retained MQTT `info`

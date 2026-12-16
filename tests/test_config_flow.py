@@ -24,6 +24,11 @@ from custom_components.teams_ha_link.const import (
     ENTRY_TYPE_PERSON,
 )
 from custom_components.teams_ha_link.models import parse_info
+from custom_components.teams_ha_link.seen import (
+    DATA_SEEN,
+    async_remember_info,
+    async_seen_infos,
+)
 from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -202,6 +207,108 @@ async def test_manual_without_mqtt(hass: HomeAssistant) -> None:
         result = await _start_pc_step(hass)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "mqtt_not_available"
+
+
+# --- Manual: where the list of PCs comes from (issue #2) -------------------------------
+
+
+def _patch_scan_unused() -> object:
+    return patch(
+        "custom_components.teams_ha_link.config_flow.async_scan_for_apps",
+        side_effect=AssertionError("the live scan should not be needed"),
+    )
+
+
+def _options(result: dict) -> list[str]:
+    return [
+        o["value"]
+        for o in result["data_schema"].schema[CONF_DEVICE_ID].config["options"]
+    ]
+
+
+async def test_discovery_fills_the_cache(hass: HomeAssistant) -> None:
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(info_payload())
+    )
+    assert async_seen_infos(hass)[DEVICE_ID].version == "0.1.0"
+
+    # A cleared retained message forgets the PC again.
+    await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery("")
+    )
+    assert DEVICE_ID not in async_seen_infos(hass)
+
+
+async def test_manual_uses_cached_info(hass: HomeAssistant) -> None:
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    with _patch_mqtt_ready(), _patch_scan_unused():
+        result = await _start_pc_step(hass)
+    assert result["type"] is FlowResultType.FORM
+    assert _options(result) == [DEVICE_ID]
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_DEVICE_ID] == DEVICE_ID
+
+
+async def test_manual_uses_discovery_flow_in_progress(hass: HomeAssistant) -> None:
+    discovered = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(info_payload())
+    )
+    assert discovered["step_id"] == "discovery_confirm"
+    hass.data.pop(DATA_SEEN)  # only the flow in progress knows the PC now
+
+    with _patch_mqtt_ready(), _patch_scan_unused():
+        result = await _start_pc_step(hass)
+    assert _options(result) == [DEVICE_ID]
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # Picking the PC by hand ends the discovery flow for it (same unique_id).
+    assert hass.config_entries.flow.async_progress_by_handler(DOMAIN) == []
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_manual_falls_back_to_live_scan(hass: HomeAssistant) -> None:
+    with (
+        _patch_mqtt_ready(),
+        _patch_scan({DEVICE_ID: parse_info(info_payload())}) as scan,
+    ):
+        result = await _start_pc_step(hass)
+    scan.assert_awaited_once()
+    assert _options(result) == [DEVICE_ID]
+
+
+async def test_manual_filters_configured_from_cache(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    async_remember_info(
+        hass, "laptop", parse_info(info_payload(device_id="laptop", name=None))
+    )
+    with _patch_mqtt_ready(), _patch_scan_unused():
+        result = await _start_pc_step(hass)
+    assert _options(result) == ["laptop"]
+
+
+async def test_manual_scans_when_cache_only_has_configured_pcs(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    pc_entry.add_to_hass(hass)
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    with (
+        _patch_mqtt_ready(),
+        _patch_scan({DEVICE_ID: parse_info(info_payload())}) as scan,
+    ):
+        result = await _start_pc_step(hass)
+    scan.assert_awaited_once()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "no_devices_found"
 
 
 async def test_scan_collects_retained_info(

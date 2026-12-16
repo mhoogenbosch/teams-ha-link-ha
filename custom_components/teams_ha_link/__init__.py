@@ -35,6 +35,7 @@ from .github import (
 from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import async_delete_issues, async_update_issues
 from .models import AppInfo, parse_info
+from .seen import async_remember_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -142,6 +143,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
             _LOGGER.debug("Ignoring info with a mismatching device id on %s", msg.topic)
             return
         # An empty payload means the app moved to another device id or was removed.
+        async_remember_info(hass, device_id, info)
         data.async_set_info(info)
 
     entry.async_on_unload(
