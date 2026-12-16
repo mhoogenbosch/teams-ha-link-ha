@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to this integration. Each entry has a short Dutch summary.
+
+## Unreleased
+
+### New
+
+- Automatic discovery of PCs running Teams HA Link through their retained MQTT `info`
+  message, plus a manual "pick a PC" step; one config entry per PC. App versions that
+  speak an unknown info protocol are refused with a clear message.
+  *NL: Pc's met Teams HA Link worden automatisch gevonden via MQTT of met de hand gekozen;
+  een onbekend protocol wordt netjes geweigerd.*
+- Update entity per PC: installed app version against the latest stable GitHub release,
+  checked at most every six hours without a token.
+  *NL: Update-entiteit per pc die de geïnstalleerde app-versie vergelijkt met de nieuwste
+  release op GitHub.*
+- Repair issues when the app is a minor version or more behind, and when its info protocol
+  is unknown or newer than supported.
+  *NL: Reparatiemeldingen bij een verouderde app en bij een onbekend of nieuwer protocol.*
+- Diagnostics download with the info message and entity states; the PC name and device
+  name are removed.
+  *NL: Diagnose-download zonder pc-naam en apparaatnaam.*
+- Device triggers (meeting started/ended, camera on/off, muted/unmuted) and matching
+  device conditions, on a companion device linked to the app's MQTT device.
+  *NL: Apparaattriggers en -voorwaarden voor meeting, camera en dempen, op een gekoppeld
+  companion-apparaat.*
+- Person helper: `binary_sensor.<person>_in_meeting_on_any_device` over one or more PCs,
+  unknown only when none of them gives an answer.
+  *NL: Per persoon één sensor "in een meeting op een willekeurig apparaat"; onbekend
+  alleen als geen enkele pc antwoord geeft.*
+- Two bundled blueprints (do-not-disturb lamp, lower media volume during meetings) and a
+  dashboard card example in the README.
+  *NL: Twee meegeleverde blueprints en een voorbeeldkaart voor het dashboard.*
+- Brand images (icon, logo and a dark-background logo) in the integration's `brand/`
+  folder, rendered from the app's artwork.
+  *NL: Eigen icoon en logo (ook voor een donkere achtergrond) in de map `brand/`.*
+- English and Dutch translations.
+  *NL: Vertalingen in het Engels en Nederlands.*
