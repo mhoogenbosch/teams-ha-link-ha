@@ -2,107 +2,9 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.1.0 - 2026-12-16
 
-### Security and robustness (pre-release review)
-
-- Only the validated fields of an `info` message are kept. A hostile message with huge
-  numbers or deep nesting can no longer break the list of discovered devices for all
-  integrations (H1).
-  *NL: Alleen gecontroleerde velden uit het info-bericht worden bewaard; een vijandig
-  bericht kan de lijst met gevonden apparaten niet meer breken.*
-- The app version and PC name from MQTT are checked before they are shown: a version
-  must be a plain version number, and the name keeps only letters, digits, spaces and
-  `-_.()`. Links, images and HTML can no longer be slipped into repairs or the
-  discovery dialog (H2).
-  *NL: Versie en pc-naam uit MQTT worden gefilterd, zodat er geen links, plaatjes of HTML
-  in meldingen en het ontdekkingsvenster terechtkomen.*
-- Diagnostics also remove person names, person entity slugs and device ids in person
-  entries, recognise a PC name in any format, and scrub dict keys too (M1).
-  *NL: De diagnose haalt nu ook persoonsnamen en apparaat-ID's weg, herkent elke pc-naam
-  en filtert ook sleutels.*
-- Memory and flows are bounded: at most 32 PCs are remembered (the oldest is dropped), a
-  removed PC is forgotten, and more than 16 discovery flows at once are refused (M2).
-  *NL: Het geheugen houdt hooguit 32 pc's bij, een verwijderde pc wordt vergeten en meer
-  dan 16 ontdekkingen tegelijk worden geweigerd.*
-- The blueprints only undo their change on a real end of a meeting (on to off). A PC
-  that goes offline and comes back "off" no longer turns off a lamp or raises a volume
-  the blueprint never touched. The README and trigger docs now say that "Meeting ended"
-  does not fire when the PC goes offline during a meeting (M3).
-  *NL: De blueprints draaien hun wijziging alleen terug bij een echt einde van een
-  meeting; "Meeting afgelopen" vuurt niet als de pc tijdens een meeting offline gaat.*
-- The info protocol only counts as a number between 1 and 999 (L1).
-  *NL: Het info-protocol telt alleen als getal tussen 1 en 999.*
-- Only an empty `info` message clears what is known about a PC; an unreadable one is
-  ignored and the previous info stays (L2).
-  *NL: Alleen een leeg info-bericht wist wat er over een pc bekend is; een onleesbaar
-  bericht wordt genegeerd.*
-- GitHub release data is checked: only plain stable tags such as `v1.2.3` count, a
-  release link must point to the app's own release pages, and odd JSON no longer causes
-  a traceback (L3).
-  *NL: Releasegegevens van GitHub worden gecontroleerd: alleen gewone versietags tellen en
-  links moeten naar de eigen releasepagina's wijzen.*
-- Reloading or re-adding a PC keeps the latest-release result and no longer resets the
-  six-hour limit on GitHub requests (L4).
-  *NL: Herladen of opnieuw toevoegen van een pc behoudt de releasegegevens en reset de
-  grens van zes uur voor GitHub niet meer.*
-- The companion device links to the app's MQTT device again when that device is removed
-  and recreated while the integration is running, not only when it appears after setup (L5).
-  *NL: Het companion-apparaat koppelt zich ook opnieuw aan het MQTT-apparaat als dat
-  tijdens het draaien wordt verwijderd en opnieuw aangemaakt.*
-- Device triggers keep working when the app's entity is renamed while the automation is
-  running; before, they only followed a rename made before the automation was loaded (L6).
-  *NL: Apparaattriggers blijven werken als je de entiteit hernoemt terwijl de automation
-  draait; eerder volgden ze alleen een hernoeming van vóór het laden.*
-- The person sensor is named after the person's display name, also when the person
-  loads later or is renamed; the integration now sets up after `person` (L7).
-  *NL: De persoonsensor krijgt de weergavenaam van de persoon, ook als die later laadt of
-  wordt hernoemd; de integratie start nu na `person`.*
-- CI hardening: checkouts no longer keep the GitHub token, Dependabot waits seven days
-  before proposing a new release, and Ruff is installed with pinned hashes (L8).
-  *NL: CI-hardening: checkouts bewaren het GitHub-token niet meer, Dependabot wacht zeven
-  dagen op nieuwe releases en Ruff wordt met vaste hashes geïnstalleerd.*
-- The release check reads up to 100 releases per request instead of 30, so a long run of
-  pre-releases cannot hide the latest stable release.
-  *NL: De releasecontrole leest tot 100 releases per verzoek in plaats van 30.*
-- A real PC can still be added by hand when fake `info` topics have filled the limit of
-  open discovery flows: it is remembered before the limit is checked (N1).
-  *NL: Een echte pc blijft handmatig toe te voegen, ook als nep-topics het maximum aan
-  open ontdekkingen hebben gevuld.*
-- Values from MQTT and GitHub (PC name, versions, protocol) are shown as code in repairs
-  and the discovery dialog, and a version suffix must be dot-separated letters and
-  digits, such as `-beta.1` (N2).
-  *NL: Waarden uit MQTT en GitHub staan als code in meldingen en het ontdekkingsvenster;
-  een versie-achtervoegsel bestaat alleen uit letters en cijfers met punten ertussen.*
-- Versions and release tags only accept ASCII digits; other Unicode digits no longer
-  count as a version number (N3).
-  *NL: Versies en releasetags accepteren alleen ASCII-cijfers.*
-- The release link is built from the validated tag
-  (`https://github.com/mhoogenbosch/teams-ha-link/releases/tag/<tag>`); the link GitHub's
-  API sends is no longer used at all (N4).
-  *NL: De releaselink wordt opgebouwd uit de gecontroleerde tag; de link uit de GitHub-API
-  wordt niet meer gebruikt.*
-- Diagnostics scrub in one pass with a single pattern, longest name first, so a
-  placeholder is never scrubbed again; names shorter than three characters are no longer
-  replaced inside other text, and keys that become equal after scrubbing are both kept
-  (`_2`, `_3`, ...) (N5).
-  *NL: De diagnose filtert in één keer, laat namen korter dan drie tekens in gewone tekst
-  staan en houdt sleutels die na het filteren gelijk worden allebei.*
-- The architecture field of the info message only counts as letters, digits and `_`, at
-  most 32 characters, such as `x64` or `arm64` (N6).
-  *NL: Het architectuurveld telt alleen als letters, cijfers en `_`, hooguit 32 tekens.*
-- Device triggers only wake up for entity renames, not for every entity registry change
-  in Home Assistant (N7).
-  *NL: Apparaattriggers reageren alleen nog op hernoemingen van entiteiten, niet op elke
-  wijziging in het entiteitenregister.*
-
-### Fixed
-
-- Adding a PC by hand no longer says "no PC found" while PCs are on MQTT (#2). The list
-  now comes from the info messages the integration has already seen and from discovery
-  flows in progress; a short live scan is only the fallback.
-  *NL: Handmatig een pc toevoegen vindt nu ook pc's die MQTT-discovery al zag, in plaats
-  van "geen pc gevonden" te melden.*
+First release. *NL: Eerste release.*
 
 ### New
 
@@ -140,3 +42,98 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   *NL: Eigen icoon en logo (ook voor een donkere achtergrond) in de map `brand/`.*
 - English and Dutch translations.
   *NL: Vertalingen in het Engels en Nederlands.*
+
+### Security and robustness
+
+Hardening from two independent reviews before the first release. Every MQTT and GitHub value is treated as untrusted.
+*NL: Verharding na twee onafhankelijke reviews vóór de eerste release; alles uit MQTT en GitHub wordt als onbetrouwbaar behandeld.*
+
+- Only the validated fields of an `info` message are kept. A hostile message with huge
+  numbers or deep nesting can no longer break the list of discovered devices for all
+  integrations.
+  *NL: Alleen gecontroleerde velden uit het info-bericht worden bewaard; een vijandig
+  bericht kan de lijst met gevonden apparaten niet meer breken.*
+- The app version and PC name from MQTT are checked before they are shown: a version
+  must be a plain version number, and the name keeps only letters, digits, spaces and
+  `-_.()`. Links, images and HTML can no longer be slipped into repairs or the
+  discovery dialog.
+  *NL: Versie en pc-naam uit MQTT worden gefilterd, zodat er geen links, plaatjes of HTML
+  in meldingen en het ontdekkingsvenster terechtkomen.*
+- Diagnostics also remove person names, person entity slugs and device ids in person
+  entries, recognise a PC name in any format, and scrub dict keys too.
+  *NL: De diagnose haalt nu ook persoonsnamen en apparaat-ID's weg, herkent elke pc-naam
+  en filtert ook sleutels.*
+- Memory and flows are bounded: at most 32 PCs are remembered (the oldest is dropped), a
+  removed PC is forgotten, and more than 16 discovery flows at once are refused.
+  *NL: Het geheugen houdt hooguit 32 pc's bij, een verwijderde pc wordt vergeten en meer
+  dan 16 ontdekkingen tegelijk worden geweigerd.*
+- The blueprints only undo their change on a real end of a meeting (on to off). A PC
+  that goes offline and comes back "off" no longer turns off a lamp or raises a volume
+  the blueprint never touched. The README and trigger docs now say that "Meeting ended"
+  does not fire when the PC goes offline during a meeting.
+  *NL: De blueprints draaien hun wijziging alleen terug bij een echt einde van een
+  meeting; "Meeting afgelopen" vuurt niet als de pc tijdens een meeting offline gaat.*
+- The info protocol only counts as a number between 1 and 999.
+  *NL: Het info-protocol telt alleen als getal tussen 1 en 999.*
+- Only an empty `info` message clears what is known about a PC; an unreadable one is
+  ignored and the previous info stays.
+  *NL: Alleen een leeg info-bericht wist wat er over een pc bekend is; een onleesbaar
+  bericht wordt genegeerd.*
+- GitHub release data is checked: only plain stable tags such as `v1.2.3` count, a
+  release link must point to the app's own release pages, and odd JSON no longer causes
+  a traceback.
+  *NL: Releasegegevens van GitHub worden gecontroleerd: alleen gewone versietags tellen en
+  links moeten naar de eigen releasepagina's wijzen.*
+- Reloading or re-adding a PC keeps the latest-release result and no longer resets the
+  six-hour limit on GitHub requests.
+  *NL: Herladen of opnieuw toevoegen van een pc behoudt de releasegegevens en reset de
+  grens van zes uur voor GitHub niet meer.*
+- The companion device links to the app's MQTT device again when that device is removed
+  and recreated while the integration is running, not only when it appears after setup.
+  *NL: Het companion-apparaat koppelt zich ook opnieuw aan het MQTT-apparaat als dat
+  tijdens het draaien wordt verwijderd en opnieuw aangemaakt.*
+- Device triggers keep working when the app's entity is renamed while the automation is
+  running; before, they only followed a rename made before the automation was loaded.
+  *NL: Apparaattriggers blijven werken als je de entiteit hernoemt terwijl de automation
+  draait; eerder volgden ze alleen een hernoeming van vóór het laden.*
+- The person sensor is named after the person's display name, also when the person
+  loads later or is renamed; the integration now sets up after `person`.
+  *NL: De persoonsensor krijgt de weergavenaam van de persoon, ook als die later laadt of
+  wordt hernoemd; de integratie start nu na `person`.*
+- CI hardening: checkouts no longer keep the GitHub token, Dependabot waits seven days
+  before proposing a new release, and Ruff is installed with pinned hashes.
+  *NL: CI-hardening: checkouts bewaren het GitHub-token niet meer, Dependabot wacht zeven
+  dagen op nieuwe releases en Ruff wordt met vaste hashes geïnstalleerd.*
+- The release check reads up to 100 releases per request instead of 30, so a long run of
+  pre-releases cannot hide the latest stable release.
+  *NL: De releasecontrole leest tot 100 releases per verzoek in plaats van 30.*
+- A real PC can still be added by hand when fake `info` topics have filled the limit of
+  open discovery flows: it is remembered before the limit is checked.
+  *NL: Een echte pc blijft handmatig toe te voegen, ook als nep-topics het maximum aan
+  open ontdekkingen hebben gevuld.*
+- Values from MQTT and GitHub (PC name, versions, protocol) are shown as code in repairs
+  and the discovery dialog, and a version suffix must be dot-separated letters and
+  digits, such as `-beta.1`.
+  *NL: Waarden uit MQTT en GitHub staan als code in meldingen en het ontdekkingsvenster;
+  een versie-achtervoegsel bestaat alleen uit letters en cijfers met punten ertussen.*
+- Versions and release tags only accept ASCII digits; other Unicode digits no longer
+  count as a version number.
+  *NL: Versies en releasetags accepteren alleen ASCII-cijfers.*
+- The release link is built from the validated tag
+  (`https://github.com/mhoogenbosch/teams-ha-link/releases/tag/<tag>`); the link GitHub's
+  API sends is no longer used at all.
+  *NL: De releaselink wordt opgebouwd uit de gecontroleerde tag; de link uit de GitHub-API
+  wordt niet meer gebruikt.*
+- Diagnostics scrub in one pass with a single pattern, longest name first, so a
+  placeholder is never scrubbed again; names shorter than three characters are no longer
+  replaced inside other text, and keys that become equal after scrubbing are both kept
+  (`_2`, `_3`, ...).
+  *NL: De diagnose filtert in één keer, laat namen korter dan drie tekens in gewone tekst
+  staan en houdt sleutels die na het filteren gelijk worden allebei.*
+- The architecture field of the info message only counts as letters, digits and `_`, at
+  most 32 characters, such as `x64` or `arm64`.
+  *NL: Het architectuurveld telt alleen als letters, cijfers en `_`, hooguit 32 tekens.*
+- Device triggers only wake up for entity renames, not for every entity registry change
+  in Home Assistant.
+  *NL: Apparaattriggers reageren alleen nog op hernoemingen van entiteiten, niet op elke
+  wijziging in het entiteitenregister.*
