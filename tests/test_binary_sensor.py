@@ -113,3 +113,44 @@ async def test_aggregate_options_reload(
     )
     await hass.async_block_till_done()
     assert hass.states.get(AGGREGATE).state == STATE_UNKNOWN
+
+
+async def test_aggregate_name_follows_person_name(hass: HomeAssistant) -> None:
+    """L7: slug until the person loads, then the friendly name, also after a rename."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Martijn",
+        unique_id="person_person.martijn",
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_PERSON, CONF_PERSON: "person.martijn"},
+        options={CONF_DEVICES: ["laptop"]},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(AGGREGATE).name == "martijn in a meeting on any device"
+
+    hass.states.async_set("person.martijn", "home", {"friendly_name": "Martijn H."})
+    await hass.async_block_till_done()
+    assert hass.states.get(AGGREGATE).name == "Martijn H. in a meeting on any device"
+
+    hass.states.async_set("person.martijn", "away", {"friendly_name": "Tijn"})
+    await hass.async_block_till_done()
+    assert hass.states.get(AGGREGATE).name == "Tijn in a meeting on any device"
+    # The entity_id stays stable.
+    assert hass.states.get(AGGREGATE).entity_id == AGGREGATE
+
+
+def test_manifest_loads_after_person() -> None:
+    """L7: person sets up first, so its friendly name is known at setup."""
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    manifest = json.loads(
+        (
+            Path(__file__).parents[1]
+            / "custom_components"
+            / "teams_ha_link"
+            / "manifest.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert manifest["after_dependencies"] == ["person"]
