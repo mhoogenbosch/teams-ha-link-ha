@@ -56,12 +56,16 @@ class InMeetingOnAnyDevice(BinarySensorEntity):
         self._devices: list[str] = list(entry.options.get(CONF_DEVICES, []))
         self._tracked: list[str] = []
         self._unsub_states: list[Callable[[], None]] = []
-        state = hass.states.get(person)
-        self._attr_translation_placeholders = {
-            "person": state.name if state else person_slug
-        }
+        self._person = person
+        self._person_slug = person_slug
+        self._attr_translation_placeholders = {"person": self._person_name(hass)}
         self._attr_unique_id = f"{entry.entry_id}_in_meeting_on_any_device"
         self.entity_id = f"binary_sensor.{person_slug}_in_meeting_on_any_device"
+
+    def _person_name(self, hass: HomeAssistant) -> str:
+        """Return the person's friendly name, or the slug until the person loads."""
+        state = hass.states.get(self._person)
+        return state.name if state else self._person_slug
 
     def _resolve_entity_ids(self) -> list[str]:
         """Find the current entity_id of each PC's "In meeting" sensor.
@@ -93,6 +97,28 @@ class InMeetingOnAnyDevice(BinarySensorEntity):
             )
         )
         self.async_on_remove(self._async_untrack)
+
+        self.async_on_remove(
+            async_track_state_change_event(
+                self.hass, self._person, self._async_person_changed
+            )
+        )
+        self._async_update_name()
+
+    @callback
+    def _async_person_changed(self, event: Event) -> None:
+        self._async_update_name()
+
+    @callback
+    def _async_update_name(self) -> None:
+        # The person can load after us or be renamed: keep the name in step.
+        name = self._person_name(self.hass)
+        if name != self._attr_translation_placeholders.get("person"):
+            self._attr_translation_placeholders = {"person": name}
+            # Entity.name is a cached property that does not depend on the
+            # placeholders: drop the cached value so the new name is used.
+            self.__dict__.pop("name", None)
+            self.async_write_ha_state()
 
     @callback
     def _async_untrack(self) -> None:

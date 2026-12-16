@@ -54,6 +54,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   running; before, they only followed a rename made before the automation was loaded (L6).
   *NL: Apparaattriggers blijven werken als je de entiteit hernoemt terwijl de automation
   draait; eerder volgden ze alleen een hernoeming van vÃ³Ã³r het laden.*
+- The person sensor is named after the person's display name, also when the person
+  loads later or is renamed; the integration now sets up after `person` (L7).
+  *NL: De persoonsensor krijgt de weergavenaam van de persoon, ook als die later laadt of
+  wordt hernoemd; de integratie start nu na `person`.*
 
 ### Fixed
 
