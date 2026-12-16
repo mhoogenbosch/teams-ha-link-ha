@@ -133,6 +133,28 @@ async def test_entry_subscription_fills_the_cache(
     assert DEVICE_ID not in async_seen_infos(hass)
 
 
+async def test_unreadable_info_keeps_the_previous_one(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(version="0.1.0"))
+    await hass.async_block_till_done()
+    for garbage in ("not json", "[1, 2]", "x" * 5000):
+        async_fire_mqtt_message(hass, INFO_TOPIC, garbage)
+        await hass.async_block_till_done()
+        assert pc_entry.runtime_data.info is not None
+        assert hass.states.get(UPDATE_ENTITY).attributes["installed_version"] == "0.1.0"
+        assert async_seen_infos(hass)[DEVICE_ID].version == "0.1.0"
+
+    # Only an empty message clears it.
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    assert pc_entry.runtime_data.info is None
+
+
 async def test_info_for_other_device_is_ignored(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,

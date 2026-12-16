@@ -33,6 +33,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   meeting; "Meeting afgelopen" vuurt niet als de pc tijdens een meeting offline gaat.*
 - The info protocol only counts as a number between 1 and 999 (L1).
   *NL: Het info-protocol telt alleen als getal tussen 1 en 999.*
+- Only an empty `info` message clears what is known about a PC; an unreadable one is
+  ignored and the previous info stays (L2).
+  *NL: Alleen een leeg info-bericht wist wat er over een pc bekend is; een onleesbaar
+  bericht wordt genegeerd.*
 
 ### Fixed
 

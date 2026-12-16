@@ -138,11 +138,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     @callback
     def info_received(msg: mqtt.ReceiveMessage) -> None:
+        if not msg.payload:
+            # An empty retained message: the app moved to another device id or was
+            # removed. Only this clears what we know.
+            async_remember_info(hass, device_id, None)
+            data.async_set_info(None)
+            return
         info = parse_info(msg.payload)
-        if info is not None and info.device_id not in (None, device_id):
+        if info is None:
+            # Unreadable is not "gone": keep the previous info (unknown is not no).
+            _LOGGER.debug("Ignoring an unreadable info message on %s", msg.topic)
+            return
+        if info.device_id not in (None, device_id):
             _LOGGER.debug("Ignoring info with a mismatching device id on %s", msg.topic)
             return
-        # An empty payload means the app moved to another device id or was removed.
         async_remember_info(hass, device_id, info)
         data.async_set_info(info)
 
