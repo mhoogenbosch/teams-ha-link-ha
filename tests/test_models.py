@@ -88,10 +88,12 @@ def test_device_id_from_topic(topic: str, expected: str | None) -> None:
     ("version", "expected"),
     [
         ("0.1.0", (0, 1, 0)),
-        ("v1.2.3", (1, 2, 3)),
+        ("v1.2.3", None),
         ("1.2", (1, 2, 0)),
         ("1.2.3-beta.1", (1, 2, 3)),
         ("abc", None),
+        ("1.2.3 [x](https://evil.example)", None),
+        ("1.2.3\n", None),
         (None, None),
         ("", None),
     ],
@@ -157,3 +159,50 @@ def test_features_are_filtered() -> None:
     assert info.features[0] == "in_meeting"
     assert "Bad Feature" not in info.features
     assert len(info.features) == 64
+
+
+# --- H2: no markdown injection through version or name ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "0.1.0](https://evil.example/phish)",
+        "0.1.0 ![x](http://192.168.1.1/csrf.png)",
+        "0.1.0\n\n# Click here",
+        "v0.1.0",
+        "0.1.0<script>",
+        "1" * 10 + ".0",
+        "0.1.0-" + "a" * 40,
+    ],
+)
+def test_hostile_versions_are_rejected(version: str) -> None:
+    info = parse_info(info_payload(version=version))
+    assert info is not None
+    assert info.version is None
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "1.2", "0.2.0-beta.1", "1.0.0+build.5"])
+def test_plain_versions_are_kept(version: str) -> None:
+    info = parse_info(info_payload(version=version))
+    assert info is not None
+    assert info.version == version
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("Teams HA Link (MY-PC)", "Teams HA Link (MY-PC)"),
+        ("Teams HA Link (Büro-Rechner_2.0)", "Teams HA Link (Büro-Rechner_2.0)"),
+        ("[Update now](https://evil.example)", "Update now(httpsevil.example)"),
+        ("![x](http://192.168.1.1/x.png)", "x(http192.168.1.1x.png)"),
+        ("<img src=x onerror=alert(1)>", "img srcx onerroralert(1)"),
+        ("PC\n\n# Heading *bold*", "PC Heading bold"),
+        ("A" * 200, "A" * 64),
+        ("[]<>!*#", None),
+    ],
+)
+def test_names_are_reduced_to_a_safe_set(name: str, expected: str | None) -> None:
+    info = parse_info(info_payload(name=name))
+    assert info is not None
+    assert info.name == expected

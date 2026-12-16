@@ -138,6 +138,23 @@ async def test_discovery_context_holds_no_raw_json(hass: HomeAssistant) -> None:
     assert "nested" not in app_info
 
 
+async def test_discovery_dialog_gets_no_markdown(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_MQTT},
+        data=discovery(
+            info_payload(
+                name="[Install update](https://evil.example)",
+                version="0.1.0 ![x](http://192.168.1.1/x.png)",
+            )
+        ),
+    )
+    placeholders = result["description_placeholders"]
+    assert placeholders["version"] == "?"
+    for char in "[]!<>":
+        assert char not in placeholders["name"]
+
+
 # --- Manual: pick a discovered PC ------------------------------------------------------
 
 

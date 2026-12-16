@@ -189,6 +189,21 @@ async def test_repair_outdated_by_minor(
     assert issues.async_get_issue(DOMAIN, OUTDATED) is None
 
 
+async def test_repair_placeholders_get_no_markdown(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock, latest="v0.3.0")
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(version="0.1.0](https://evil.example)")
+    )
+    await hass.async_block_till_done()
+    # The hostile version is not a version: no outdated issue built from it.
+    assert ir.async_get(hass).async_get_issue(DOMAIN, OUTDATED) is None
+
+
 async def test_no_repair_for_patch_difference(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
