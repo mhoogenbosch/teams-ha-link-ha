@@ -18,10 +18,14 @@ _FEATURE_RE = re.compile(r"[a-z0-9_]{1,64}")
 _MAX_FEATURES = 64
 _MAX_PROTOCOL = 1000
 # A version as the app publishes it. Matched in full (re.fullmatch), so nothing can
-# follow it: values end up in markdown (repairs, the discovery dialog).
+# follow it: values end up in markdown (repairs, the discovery dialog), where the
+# translations also put them in a code span. The suffix is dot-separated alphanumeric
+# parts (semver pre-release/build style) of at most 32 characters.
 _VERSION_RE = re.compile(
-    r"(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?(?:[-+][0-9A-Za-z.]{1,32})?"
+    r"(\d{1,5})\.(\d{1,5})(?:\.(\d{1,5}))?"
+    r"(?P<suffix>[-+][0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?"
 )
+_MAX_VERSION_SUFFIX = 33  # the sign plus 32 characters
 _NAME_EXTRA_CHARS = frozenset(" -_.()")
 _MAX_NAME = 64
 
@@ -66,9 +70,16 @@ def _str_or_none(value: Any, max_len: int = 128) -> str | None:
 
 def clean_version(value: Any) -> str | None:
     """Return the version if it is a plain version number, otherwise None."""
-    if isinstance(value, str) and _VERSION_RE.fullmatch(value):
+    if isinstance(value, str) and _match_version(value) is not None:
         return value
     return None
+
+
+def _match_version(value: str) -> re.Match[str] | None:
+    match = _VERSION_RE.fullmatch(value)
+    if match is None or len(match["suffix"] or "") > _MAX_VERSION_SUFFIX:
+        return None
+    return match
 
 
 def clean_name(value: Any) -> str | None:
@@ -148,7 +159,7 @@ def parse_version(version: str | None) -> tuple[int, int, int] | None:
     """Return (major, minor, patch) for `1.2.3`, `1.2` or `1.2.3-beta.1`, or None."""
     if not version:
         return None
-    match = _VERSION_RE.fullmatch(version)
+    match = _match_version(version)
     if match is None:
         return None
     return (int(match[1]), int(match[2]), int(match[3] or 0))
