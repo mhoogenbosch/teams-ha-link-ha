@@ -43,7 +43,19 @@ def test_parse_info_rejects_garbage(payload: str | bytes) -> None:
 
 @pytest.mark.parametrize(
     ("protocol", "expected"),
-    [(1, 1), (2, 2), ("1", None), (True, None), (None, None), (1.0, None)],
+    [
+        (1, 1),
+        (2, 2),
+        (999, 999),
+        (1000, None),
+        (10**30, None),
+        (0, None),
+        (-1, None),
+        ("1", None),
+        (True, None),
+        (None, None),
+        (1.0, None),
+    ],
 )
 def test_parse_info_protocol_types(protocol: object, expected: int | None) -> None:
     info = parse_info(info_payload(protocol=protocol))
