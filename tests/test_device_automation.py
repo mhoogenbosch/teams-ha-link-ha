@@ -278,3 +278,66 @@ async def test_conditions(
     hass.bus.async_fire("test_event")
     await hass.async_block_till_done()
     assert (len(service_calls) == 1) is expected
+
+
+# --- N7: the registry listener only sees renames -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (
+            {
+                "action": "update",
+                "entity_id": "binary_sensor.new",
+                "old_entity_id": "binary_sensor.old",
+                "changes": {"entity_id": "binary_sensor.old"},
+            },
+            True,
+        ),
+        (
+            {
+                "action": "update",
+                "entity_id": "binary_sensor.x",
+                "changes": {"name": None},
+            },
+            False,
+        ),
+        ({"action": "create", "entity_id": "binary_sensor.x"}, False),
+        ({"action": "remove", "entity_id": "binary_sensor.x"}, False),
+    ],
+)
+def test_rename_filter(data: dict, expected: bool) -> None:
+    from custom_components.teams_ha_link.device_trigger import _is_rename  # noqa: PLC0415
+
+    assert _is_rename(data) is expected
+
+
+async def test_trigger_listens_with_the_rename_filter(
+    hass: HomeAssistant, device: dr.DeviceEntry, service_calls: list[ServiceCall]
+) -> None:
+    from custom_components.teams_ha_link.device_trigger import _is_rename  # noqa: PLC0415
+
+    def rename_listeners() -> int:
+        return sum(
+            event_filter is _is_rename
+            for _, event_filter in hass.bus._listeners[er.EVENT_ENTITY_REGISTRY_UPDATED]
+        )
+
+    assert rename_listeners() == 0
+    assert await async_setup_component(
+        hass,
+        automation.DOMAIN,
+        {automation.DOMAIN: [_trigger_automation(device.id, "meeting_started")]},
+    )
+    await hass.async_block_till_done()
+    assert rename_listeners() == 1
+
+    # A non-rename update (here: the name) leaves the trigger working.
+    er.async_get(hass).async_update_entity(MEETING, name="Meeting")
+    await hass.async_block_till_done()
+    hass.states.async_set(MEETING, STATE_OFF)
+    await hass.async_block_till_done()
+    hass.states.async_set(MEETING, STATE_ON)
+    await hass.async_block_till_done()
+    assert _fired(service_calls) == 1
