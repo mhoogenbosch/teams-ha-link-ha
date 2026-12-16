@@ -263,3 +263,14 @@ def test_mqtt_placeholders_are_code_spans_in_descriptions() -> None:
                     f"{path.name}: {match[0]} not in backticks"
                 )
     assert checked >= 16
+
+
+# --- N3: only ASCII digits ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "version", ["\u0661.\u0662.\u0663", "1.\uff12.0", "0.1.\uff10", "\U0001d7cf.0"]
+)
+def test_versions_need_ascii_digits(version: str) -> None:
+    assert parse_info(info_payload(version=version)).version is None
+    assert parse_version(version) is None

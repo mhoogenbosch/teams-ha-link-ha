@@ -74,6 +74,9 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   digits, such as `-beta.1` (N2).
   *NL: Waarden uit MQTT en GitHub staan als code in meldingen en het ontdekkingsvenster;
   een versie-achtervoegsel bestaat alleen uit letters en cijfers met punten ertussen.*
+- Versions and release tags only accept ASCII digits; other Unicode digits no longer
+  count as a version number (N3).
+  *NL: Versies en releasetags accepteren alleen ASCII-cijfers.*
 
 ### Fixed
 
