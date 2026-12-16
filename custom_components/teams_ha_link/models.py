@@ -6,14 +6,16 @@ field is type-checked and anything unexpected becomes `None` instead of raising.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import json
 import re
 from typing import Any
 
 from .const import MAX_INFO_PAYLOAD, SUPPORTED_PROTOCOL, TOPIC_BASE
 
-_DEVICE_ID_RE = re.compile(r"^[a-z0-9_]{1,64}$")
+_DEVICE_ID_RE = re.compile(r"[a-z0-9_]{1,64}")
+_FEATURE_RE = re.compile(r"[a-z0-9_]{1,64}")
+_MAX_FEATURES = 64
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?")
 
 
@@ -27,7 +29,21 @@ class AppInfo:
     device_id: str | None
     name: str | None
     features: tuple[str, ...] = ()
-    raw: dict[str, Any] = field(default_factory=dict, compare=False)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the validated fields only: flat, small and safe to serialise.
+
+        Never the received JSON itself: that may hold huge integers or deep nesting
+        that break JSON serialisation elsewhere in Home Assistant.
+        """
+        return {
+            "protocol": self.protocol,
+            "version": self.version,
+            "arch": self.arch,
+            "device_id": self.device_id,
+            "name": self.name,
+            "features": list(self.features),
+        }
 
     @property
     def protocol_supported(self) -> bool:
@@ -54,7 +70,7 @@ def parse_info(payload: str | bytes | bytearray) -> AppInfo | None:
         return None
     try:
         data = json.loads(payload)
-    except ValueError:
+    except ValueError, RecursionError:
         return None
     return info_from_dict(data)
 
@@ -69,9 +85,11 @@ def info_from_dict(data: Any) -> AppInfo | None:
     features = data.get("features")
     feature_list: tuple[str, ...] = ()
     if isinstance(features, list):
-        feature_list = tuple(f for f in features if isinstance(f, str) and len(f) <= 64)
+        feature_list = tuple(
+            f for f in features if isinstance(f, str) and _FEATURE_RE.fullmatch(f)
+        )[:_MAX_FEATURES]
     device_id = _str_or_none(data.get("device_id"), 64)
-    if device_id is not None and not _DEVICE_ID_RE.match(device_id):
+    if device_id is not None and not _DEVICE_ID_RE.fullmatch(device_id):
         device_id = None
     return AppInfo(
         protocol=protocol,
@@ -80,7 +98,6 @@ def info_from_dict(data: Any) -> AppInfo | None:
         device_id=device_id,
         name=_str_or_none(data.get("name")),
         features=feature_list,
-        raw=data,
     )
 
 
@@ -89,7 +106,7 @@ def device_id_from_topic(topic: str) -> str | None:
     parts = topic.split("/")
     if len(parts) != 3 or parts[0] != TOPIC_BASE or parts[2] != "info":
         return None
-    if not _DEVICE_ID_RE.match(parts[1]):
+    if not _DEVICE_ID_RE.fullmatch(parts[1]):
         return None
     return parts[1]
 

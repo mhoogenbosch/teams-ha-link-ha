@@ -115,7 +115,7 @@ async def async_get_config_entry_diagnostics(
     release = data.releases.data
     result = {
         "entry": {"title": entry.title, "device_id": device_id},
-        "info": info.raw if info else None,
+        "info": info.as_dict() if info else None,
         "protocol_supported": info.protocol_supported if info else None,
         "latest_release": (
             {"version": release.version, "url": release.url} if release else None

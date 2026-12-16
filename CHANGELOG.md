@@ -4,6 +4,14 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ## Unreleased
 
+### Security and robustness (pre-release review)
+
+- Only the validated fields of an `info` message are kept. A hostile message with huge
+  numbers or deep nesting can no longer break the list of discovered devices for all
+  integrations (H1).
+  *NL: Alleen gecontroleerde velden uit het info-bericht worden bewaard; een vijandig
+  bericht kan de lijst met gevonden apparaten niet meer breken.*
+
 ### Fixed
 
 - Adding a PC by hand no longer says "no PC found" while PCs are on MQTT (#2). The list

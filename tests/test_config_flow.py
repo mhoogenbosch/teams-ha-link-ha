@@ -32,6 +32,7 @@ from custom_components.teams_ha_link.seen import (
 from homeassistant.config_entries import SOURCE_MQTT, SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 
 from .conftest import DEVICE_ID, INFO_TOPIC, TITLE, info_payload
@@ -121,6 +122,20 @@ async def test_discovery_aborts_when_configured(
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
+
+
+async def test_discovery_context_holds_no_raw_json(hass: HomeAssistant) -> None:
+    """A hostile info payload must not break the flow list of every integration."""
+    payload = info_payload(evil=int("9" * 3000), nested={"a": [[[[1]]]]})
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(payload)
+    )
+    assert result["step_id"] == "discovery_confirm"
+    progress = hass.config_entries.flow.async_progress()
+    assert json_bytes(progress)  # what config_entries/flow/progress sends
+    app_info = progress[0]["context"]["app_info"]
+    assert "evil" not in app_info
+    assert "nested" not in app_info
 
 
 # --- Manual: pick a discovered PC ------------------------------------------------------

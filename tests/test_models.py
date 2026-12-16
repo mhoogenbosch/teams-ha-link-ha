@@ -10,6 +10,7 @@ from custom_components.teams_ha_link.models import (
     parse_info,
     parse_version,
 )
+from homeassistant.helpers.json import json_bytes
 
 from .conftest import DEVICE_ID, TITLE, info_payload
 
@@ -117,3 +118,42 @@ def test_is_outdated_by_minor(
     installed: str | None, latest: str | None, outdated: bool
 ) -> None:
     assert is_outdated_by_minor(installed, latest) is outdated
+
+
+# --- H1: hostile JSON never survives parsing ---------------------------------------------
+
+
+def test_parse_info_keeps_only_validated_fields() -> None:
+    payload = info_payload(evil=int("9" * 3000), nested={"a": {"b": [1, 2, {"c": 3}]}})
+    info = parse_info(payload)
+    assert info is not None
+    as_dict = info.as_dict()
+    assert set(as_dict) == {
+        "protocol",
+        "version",
+        "arch",
+        "device_id",
+        "name",
+        "features",
+    }
+    # Serialisable by Home Assistant's own JSON encoder (orjson).
+    assert json_bytes(as_dict)
+
+
+def test_parse_info_survives_deep_nesting() -> None:
+    # Too deep for the decoder, or not an object: rejected, never an exception.
+    assert parse_info("[" * 3000 + "]" * 3000) is None
+    # Deep nesting inside an otherwise valid object is simply dropped.
+    info = parse_info('{"protocol": 1, "x": ' + "[" * 2000 + "]" * 2000 + "}")
+    assert info is not None
+    assert json_bytes(info.as_dict())
+
+
+def test_features_are_filtered() -> None:
+    info = parse_info(
+        info_payload(features=["in_meeting", "Bad Feature", {"x": 1}] + ["f"] * 100)
+    )
+    assert info is not None
+    assert info.features[0] == "in_meeting"
+    assert "Bad Feature" not in info.features
+    assert len(info.features) == 64
