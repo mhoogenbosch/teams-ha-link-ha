@@ -1,0 +1,72 @@
+blueprint:
+  name: Teams HA Link - do-not-disturb lamp
+  description: >-
+    Turns a lamp on in a colour while someone is in a Teams meeting, and off again
+    when the meeting ends. Pick the "In meeting" sensor of a PC, or a person's
+    "in a meeting on any device" sensor. While the sensor is unknown or unavailable
+    the lamp is left as it is.
+  domain: automation
+  author: Martijn Hoogenbosch
+  source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/custom_components/teams_ha_link/blueprints/automation/do_not_disturb_lamp.yaml
+  homeassistant:
+    min_version: 2026.10.0
+  input:
+    meeting_sensor:
+      name: Meeting sensor
+      description: The "In meeting" sensor of a PC, or a person's aggregate sensor.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    lamp:
+      name: Lamp
+      selector:
+        target:
+          entity:
+            - domain: light
+    color:
+      name: Colour during a meeting
+      default: [255, 0, 0]
+      selector:
+        color_rgb: {}
+    brightness:
+      name: Brightness during a meeting
+      default: 80
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+
+# restart: the newest state always wins.
+mode: restart
+max_exceeded: silent
+
+triggers:
+  # Only real answers trigger; unknown/unavailable leave the lamp as it is.
+  - trigger: state
+    entity_id: !input meeting_sensor
+    to: ["on", "off"]
+  # Safety net: put the lamp right after a Home Assistant restart.
+  - trigger: homeassistant
+    event: start
+
+actions:
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: !input meeting_sensor
+            state: "on"
+        sequence:
+          - action: light.turn_on
+            target: !input lamp
+            data:
+              rgb_color: !input color
+              brightness_pct: !input brightness
+      - conditions:
+          - condition: state
+            entity_id: !input meeting_sensor
+            state: "off"
+        sequence:
+          - action: light.turn_off
+            target: !input lamp

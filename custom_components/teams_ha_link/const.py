@@ -1,0 +1,52 @@
+"""Constants for the Teams HA Link integration."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "teams_ha_link"
+
+# MQTT namespace of the app (see the app's docs/SPEC.md, section 4).
+TOPIC_BASE: Final = "teamshalink"
+INFO_TOPIC_WILDCARD: Final = f"{TOPIC_BASE}/+/info"
+
+# Highest version of the `info` payload layout this integration understands.
+SUPPORTED_PROTOCOL: Final = 1
+
+# The app's MQTT Discovery device identifier is `teamshalink_<device_id>`, registered by
+# Home Assistant's MQTT integration under the `mqtt` domain.
+MQTT_DOMAIN: Final = "mqtt"
+DEVICE_IDENTIFIER_PREFIX: Final = "teamshalink_"
+
+# Facts of this integration's companion device (one per PC).
+MANUFACTURER: Final = "Teams HA Link"
+COMPANION_MODEL: Final = "Home Assistant companion"
+
+# Config entry data.
+CONF_DEVICE_ID: Final = "device_id"
+CONF_ENTRY_TYPE: Final = "entry_type"
+CONF_PERSON: Final = "person"
+CONF_DEVICES: Final = "devices"
+ENTRY_TYPE_PC: Final = "pc"
+ENTRY_TYPE_PERSON: Final = "person"
+
+# Largest `info` payload we parse. The app's payload is a few hundred bytes.
+MAX_INFO_PAYLOAD: Final = 4096
+
+# How long the manual "pick a PC" step listens for retained `info` messages.
+SCAN_SECONDS: Final = 2.0
+
+# Latest release of the app, from the public GitHub API (unauthenticated).
+APP_REPO: Final = "mhoogenbosch/teams-ha-link"
+RELEASES_URL: Final = f"https://api.github.com/repos/{APP_REPO}/releases?per_page=30"
+RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
+
+# Issue ids (suffixed with the device id).
+ISSUE_OUTDATED: Final = "app_outdated"
+ISSUE_PROTOCOL: Final = "unsupported_protocol"
+
+# Keys of the app's MQTT Discovery entities used by triggers, conditions and the aggregate.
+KEY_IN_MEETING: Final = "in_meeting"
+KEY_VIDEO_ON: Final = "video_on"
+KEY_TEAMS_MIC_MUTED: Final = "teams_mic_muted"

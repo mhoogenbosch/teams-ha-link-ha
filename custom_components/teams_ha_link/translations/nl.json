@@ -1,0 +1,118 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Teams HA Link",
+        "description": "Wat wil je toevoegen?",
+        "menu_options": {
+          "pc": "Een pc met Teams HA Link",
+          "person": "Een persoon: \"in een meeting op een willekeurig apparaat\""
+        }
+      },
+      "discovery_confirm": {
+        "title": "Teams HA Link gevonden",
+        "description": "{name} (app-versie {version}) toevoegen? De MQTT-entiteiten blijven zoals ze zijn; dit voegt een gekoppeld companion-apparaat toe met een updatecheck, reparaties, diagnose en automatiseringstriggers."
+      },
+      "pc": {
+        "title": "Kies een pc",
+        "description": "Deze pc's melden Teams HA Link op MQTT.",
+        "data": {
+          "device_id": "Pc"
+        },
+        "data_description": {
+          "device_id": "De pc die je wilt toevoegen. Pc's die al zijn toegevoegd, staan er niet bij."
+        }
+      },
+      "person": {
+        "title": "Persoon",
+        "description": "Maakt een sensor die aan staat zolang deze persoon op een van de gekozen pc's in een meeting zit.",
+        "data": {
+          "person": "Persoon",
+          "devices": "Pc's"
+        },
+        "data_description": {
+          "person": "De persoon bij wie de sensor hoort. De entiteits-ID wordt binary_sensor.<persoon>_in_meeting_on_any_device.",
+          "devices": "De pc's die deze persoon gebruikt."
+        }
+      }
+    },
+    "error": {
+      "no_devices_selected": "Kies minstens één pc."
+    },
+    "abort": {
+      "already_configured": "Dit is al ingesteld.",
+      "invalid_discovery_info": "Het info-bericht van de app kon niet worden gelezen.",
+      "unsupported_protocol": "Deze app-versie spreekt info-protocol {protocol}, maar deze integratie begrijpt alleen protocol {supported}. Werk eerst de integratie bij.",
+      "no_devices_found": "Geen pc met Teams HA Link gevonden op MQTT. Controleer of de app draait en met dezelfde broker verbonden is.",
+      "mqtt_not_available": "De MQTT-integratie is niet ingesteld of draait niet.",
+      "no_pcs_configured": "Voeg eerst minstens één pc toe."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pc's van deze persoon",
+        "data": {
+          "devices": "Pc's"
+        },
+        "data_description": {
+          "devices": "De sensor staat aan zolang een van deze pc's in een meeting is."
+        }
+      }
+    },
+    "error": {
+      "no_devices_selected": "Kies minstens één pc."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "in_meeting_on_any_device": {
+        "name": "{person} in een meeting op een willekeurig apparaat"
+      }
+    },
+    "update": {
+      "app": {
+        "name": "App"
+      }
+    }
+  },
+  "issues": {
+    "app_outdated": {
+      "title": "Teams HA Link is verouderd op {title}",
+      "description": "{title} draait versie {installed}, maar versie {latest} is beschikbaar. Download de nieuwe versie via de releasepagina en vervang het .exe-bestand van de app."
+    },
+    "unsupported_protocol": {
+      "title": "Teams HA Link op {title} is nieuwer dan deze integratie",
+      "description": "{title} spreekt info-protocol {protocol}, maar deze integratie begrijpt alleen protocol {supported}. De eigen MQTT-entiteiten van de app blijven werken; werk deze integratie bij om de extra functies weer gelijk te trekken."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "meeting_started": "Meeting begonnen",
+      "meeting_ended": "Meeting afgelopen",
+      "camera_on": "Camera aangezet",
+      "camera_off": "Camera uitgezet",
+      "muted": "Gedempt in Teams",
+      "unmuted": "Demping uit in Teams"
+    },
+    "condition_type": {
+      "is_in_meeting": "Zit in een meeting",
+      "is_not_in_meeting": "Zit niet in een meeting",
+      "is_camera_on": "Camera staat aan",
+      "is_camera_off": "Camera staat uit",
+      "is_muted": "Is gedempt in Teams",
+      "is_unmuted": "Is niet gedempt in Teams"
+    }
+  },
+  "exceptions": {
+    "mqtt_not_available": {
+      "message": "De MQTT-integratie is nog niet beschikbaar."
+    }
+  },
+  "device": {
+    "companion": {
+      "name": "{title} companion"
+    }
+  }
+}
