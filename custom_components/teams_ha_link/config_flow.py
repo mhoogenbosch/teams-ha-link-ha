@@ -123,6 +123,9 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Cleared retained message: the app moved or was removed.
                 async_remember_info(self.hass, device_id, None)
             return self.async_abort(reason="invalid_discovery_info")
+        # Remember first: when fake topics fill the flow limit, a real PC must still
+        # show up in the manual list. The cache has its own cap (MAX_SEEN).
+        async_remember_info(self.hass, device_id, info)
         in_progress = [
             flow
             for flow in self._async_in_progress(include_uninitialized=True)
@@ -130,7 +133,6 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         ]
         if len(in_progress) >= MAX_DISCOVERY_FLOWS:
             return self.async_abort(reason="too_many_discoveries")
-        async_remember_info(self.hass, device_id, info)
 
         await self.async_set_unique_id(device_id)
         self._abort_if_unique_id_configured()
@@ -191,8 +193,9 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         found = self._async_known_apps()
         self._found = {k: v for k, v in found.items() if k not in configured}
         if not self._found:
-            # Fallback only: a fresh subscription gets retained messages just when no
-            # other subscriber (such as MQTT discovery) already holds the topic.
+            # Fallback only, also when every known PC is already configured: a fresh
+            # subscription gets retained messages just when no other subscriber (such
+            # as MQTT discovery) already holds the topic.
             found = await async_scan_for_apps(self.hass)
             self._found = {k: v for k, v in found.items() if k not in configured}
         if not self._found:

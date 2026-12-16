@@ -65,6 +65,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 - The release check reads up to 100 releases per request instead of 30, so a long run of
   pre-releases cannot hide the latest stable release.
   *NL: De releasecontrole leest tot 100 releases per verzoek in plaats van 30.*
+- A real PC can still be added by hand when fake `info` topics have filled the limit of
+  open discovery flows: it is remembered before the limit is checked (N1).
+  *NL: Een echte pc blijft handmatig toe te voegen, ook als nep-topics het maximum aan
+  open ontdekkingen hebben gevuld.*
 
 ### Fixed
 
