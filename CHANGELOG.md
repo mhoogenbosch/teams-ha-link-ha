@@ -29,9 +29,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   unknown only when none of them gives an answer.
   *NL: Per persoon één sensor "in een meeting op een willekeurig apparaat"; onbekend
   alleen als geen enkele pc antwoord geeft.*
-- Two bundled blueprints (do-not-disturb lamp, lower media volume during meetings) and a
-  dashboard card example in the README.
-  *NL: Twee meegeleverde blueprints en een voorbeeldkaart voor het dashboard.*
+- Two automation blueprints (do-not-disturb lamp, lower media volume during meetings),
+  kept in the repository under `blueprints/automation/teams_ha_link/` and imported with a
+  my.home-assistant.io button in the README; the integration does not write into the
+  config folder. Plus a dashboard card example in the README.
+  *NL: Twee blueprints in de repository, te importeren met een knop in de README; de
+  integratie schrijft niets in de configmap. Plus een voorbeeldkaart voor het dashboard.*
 - Brand images (icon, logo and a dark-background logo) in the integration's `brand/`
   folder, rendered from the app's artwork.
   *NL: Eigen icoon en logo (ook voor een donkere achtergrond) in de map `brand/`.*

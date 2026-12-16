@@ -7,7 +7,7 @@ blueprint:
     the lamp is left as it is.
   domain: automation
   author: Martijn Hoogenbosch
-  source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/custom_components/teams_ha_link/blueprints/automation/do_not_disturb_lamp.yaml
+  source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/blueprints/automation/teams_ha_link/do_not_disturb_lamp.yaml
   homeassistant:
     min_version: 2026.10.0
   input:

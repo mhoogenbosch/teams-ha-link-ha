@@ -33,10 +33,8 @@ on top of that. It never replaces or copies the app's own entities.
 - **Diagnostics.** The *Download diagnostics* button gives the app's info message, the
   latest release and the state of all the PC's entities. The PC name and device name are
   removed.
-- **Blueprints.** Two automation blueprints come with the integration and are copied to
-  `blueprints/automation/teams_ha_link/` the first time a PC is set up: a do-not-disturb
-  lamp and lower media volume during meetings. A blueprint you change or delete is left
-  alone.
+- **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
+  volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in
   `custom_components/teams_ha_link/brand/` (supported since Home Assistant 2026.3), so it
   shows up with the right artwork without an entry in the brands repository. The images
@@ -83,6 +81,26 @@ number. This integration reads it to stay compatible across versions.
 The app's plain MQTT entities keep working whatever the protocol.
 [docs/PROTOCOL-2-PROPOSAL.md](docs/PROTOCOL-2-PROPOSAL.md) sketches what protocol 2
 could add.
+
+## Blueprints
+
+Two automation blueprints live in this repository (not inside the integration). Import them with the button, or paste the raw URL under **Settings → Automations & scenes → Blueprints → Import blueprint**. Both work with a PC's "In meeting" sensor and with a person's "in a meeting on any device" sensor, and both leave things alone while that sensor is unknown or unavailable.
+
+### Do-not-disturb lamp
+
+Turns a lamp on in a colour during a meeting and off afterwards.
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmhoogenbosch%2Fteams-ha-link-ha%2Fmain%2Fblueprints%2Fautomation%2Fteams_ha_link%2Fdo_not_disturb_lamp.yaml)
+
+Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/blueprints/automation/teams_ha_link/do_not_disturb_lamp.yaml`
+
+### Lower media volume during meetings
+
+Lowers chosen media players during a meeting and raises them again afterwards, unless someone changed the volume in between.
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmhoogenbosch%2Fteams-ha-link-ha%2Fmain%2Fblueprints%2Fautomation%2Fteams_ha_link%2Flower_media_volume_during_meetings.yaml)
+
+Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/blueprints/automation/teams_ha_link/lower_media_volume_during_meetings.yaml`
 
 ## Dashboard card example
 

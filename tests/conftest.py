@@ -54,16 +54,6 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 
 @pytest.fixture(autouse=True)
-def no_blueprint_copy() -> Generator[None]:
-    """Do not write blueprints into the test config folder."""
-    with patch(
-        "custom_components.teams_ha_link.async_install_blueprints",
-        return_value=None,
-    ):
-        yield
-
-
-@pytest.fixture(autouse=True)
 def no_mqtt_misc_loop() -> Generator[None]:
     """Skip the MQTT client's one-second housekeeping timer.
 

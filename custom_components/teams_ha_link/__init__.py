@@ -18,7 +18,6 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 
-from .blueprints import async_install_blueprints
 from .const import (
     COMPANION_MODEL,
     CONF_DEVICE_ID,
@@ -152,7 +151,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PC_PLATFORMS)
-    await async_install_blueprints(hass)
     return True
 
 

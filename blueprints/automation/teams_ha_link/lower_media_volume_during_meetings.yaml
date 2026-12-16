@@ -7,7 +7,7 @@ blueprint:
     volume are raised, so a volume someone changed in between is respected.
   domain: automation
   author: Martijn Hoogenbosch
-  source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/custom_components/teams_ha_link/blueprints/automation/lower_media_volume_during_meetings.yaml
+  source_url: https://github.com/mhoogenbosch/teams-ha-link-ha/blob/main/blueprints/automation/teams_ha_link/lower_media_volume_during_meetings.yaml
   homeassistant:
     min_version: 2026.10.0
   input:
