@@ -17,6 +17,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   discovery dialog (H2).
   *NL: Versie en pc-naam uit MQTT worden gefilterd, zodat er geen links, plaatjes of HTML
   in meldingen en het ontdekkingsvenster terechtkomen.*
+- Diagnostics also remove person names, person entity slugs and device ids in person
+  entries, recognise a PC name in any format, and scrub dict keys too (M1).
+  *NL: De diagnose haalt nu ook persoonsnamen en apparaat-ID's weg, herkent elke pc-naam
+  en filtert ook sleutels.*
 
 ### Fixed
 

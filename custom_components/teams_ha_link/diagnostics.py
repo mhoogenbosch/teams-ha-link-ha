@@ -1,9 +1,10 @@
 """Diagnostics download.
 
-The PC name and the device name are personal (often a person's name or an asset tag), so
-they are redacted: as values of name-like keys, and wherever they occur inside other
-strings such as entity ids and topics. The device id is derived from the PC name, so it is
-replaced too.
+PC names, device names, person names and device ids are personal (often a person's name
+or an asset tag). They are redacted as values of name-like keys, and replaced wherever
+they occur inside other strings and dict keys, such as entity ids and topics. The device
+id is derived from the PC name, so it is replaced too. The info message is dumped from its
+validated fields only, never from the received JSON.
 """
 
 from __future__ import annotations
@@ -12,28 +13,57 @@ import re
 from typing import Any
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, split_entity_id
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from . import TeamsHaLinkConfigEntry, is_person_entry
-from .const import CONF_DEVICE_ID, CONF_DEVICES, CONF_PERSON
+from .const import CONF_DEVICE_ID, CONF_DEVICES, CONF_PERSON, DOMAIN
 from .helpers import companion_device_identifier, find_mqtt_device
 
 TO_REDACT = {"name", "friendly_name", "title", "name_by_user", "original_name"}
 _PC_NAME_RE = re.compile(r"^Teams HA Link \((.+)\)$")
 DEVICE_ID_PLACEHOLDER = "**device_id**"
+PERSON_PLACEHOLDER = "**person**"
+
+
+def _name_secrets(name: str | None) -> list[tuple[str, str]]:
+    """Return the secrets in a PC or device name, whatever its format.
+
+    The whole name always counts; for "Teams HA Link (X)" the X counts on its own too.
+    """
+    if not name:
+        return []
+    secrets = [(name, REDACTED)]
+    if match := _PC_NAME_RE.match(name):
+        secrets.append((match[1], REDACTED))
+    return secrets
 
 
 def _scrub(value: Any, secrets: list[tuple[str, str]]) -> Any:
-    """Replace every secret substring (case-insensitive) in all strings of `value`."""
+    """Replace every secret substring (case-insensitive) in all strings and dict keys.
+
+    Longest secrets first, so a name that contains another secret is replaced whole.
+    """
+    ordered = sorted(
+        {s for s in secrets if s[0]}, key=lambda item: len(item[0]), reverse=True
+    )
+    return _scrub_ordered(value, ordered)
+
+
+def _scrub_ordered(value: Any, secrets: list[tuple[str, str]]) -> Any:
     if isinstance(value, str):
         for secret, replacement in secrets:
             value = re.sub(re.escape(secret), replacement, value, flags=re.IGNORECASE)
         return value
     if isinstance(value, dict):
-        return {k: _scrub(v, secrets) for k, v in value.items()}
+        return {
+            _scrub_ordered(k, secrets) if isinstance(k, str) else k: _scrub_ordered(
+                v, secrets
+            )
+            for k, v in value.items()
+        }
     if isinstance(value, (list, tuple)):
-        return [_scrub(v, secrets) for v in value]
+        return [_scrub_ordered(v, secrets) for v in value]
     return value
 
 
@@ -55,32 +85,17 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return diagnostics for a config entry."""
     if is_person_entry(entry):
-        ent_reg = er.async_get(hass)
-        entities = [
-            _entity_dump(hass, e)
-            for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
-        ]
-        return async_redact_data(
-            {
-                "entry": {
-                    "title": entry.title,
-                    "person": entry.data.get(CONF_PERSON),
-                    "devices": entry.options.get(CONF_DEVICES, []),
-                },
-                "entities": entities,
-            },
-            TO_REDACT,
-        )
+        return _person_diagnostics(hass, entry)
 
     data = entry.runtime_data
     assert data is not None
     device_id: str = entry.data[CONF_DEVICE_ID]
     info = data.info
-    secrets: list[tuple[str, str]] = []
-    for name in (info.name if info else None, entry.title):
-        if name and (match := _PC_NAME_RE.match(name)):
-            secrets.append((match[1], REDACTED))
-    secrets.append((device_id, DEVICE_ID_PLACEHOLDER))
+    secrets = [
+        *_name_secrets(info.name if info else None),
+        *_name_secrets(entry.title),
+        (device_id, DEVICE_ID_PLACEHOLDER),
+    ]
 
     ent_reg = er.async_get(hass)
     devices: dict[str, Any] = {}
@@ -97,6 +112,7 @@ async def async_get_config_entry_diagnostics(
         if device is None:
             devices[label] = None
             continue
+        secrets += _name_secrets(device.name) + _name_secrets(device.name_by_user)
         devices[label] = {
             "name": device.name,
             "name_by_user": device.name_by_user,
@@ -124,7 +140,36 @@ async def async_get_config_entry_diagnostics(
         "devices": devices,
         "entities": entities,
     }
-    redacted = async_redact_data(result, TO_REDACT)
-    # Longest first, so a PC name that contains the device id is replaced as a whole.
-    secrets.sort(key=lambda item: len(item[0]), reverse=True)
-    return _scrub(redacted, secrets)
+    return _scrub(async_redact_data(result, TO_REDACT), secrets)
+
+
+def _person_diagnostics(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry
+) -> dict[str, Any]:
+    """Diagnostics of a person aggregate, with the person and their PCs scrubbed."""
+    person: str = entry.data.get(CONF_PERSON, "")
+    devices: list[str] = list(entry.options.get(CONF_DEVICES, []))
+    secrets: list[tuple[str, str]] = [*_name_secrets(entry.title)]
+    if person:
+        secrets.append((split_entity_id(person)[1], PERSON_PLACEHOLDER))
+        if state := hass.states.get(person):
+            secrets += _name_secrets(state.name)
+    placeholders = []
+    for index, device_id in enumerate(devices, start=1):
+        placeholder = f"**device_id_{index}**"
+        placeholders.append(placeholder)
+        secrets.append((device_id, placeholder))
+        for pc_entry in hass.config_entries.async_entries(DOMAIN):
+            if pc_entry.data.get(CONF_DEVICE_ID) == device_id:
+                secrets += _name_secrets(pc_entry.title)
+
+    ent_reg = er.async_get(hass)
+    entities = [
+        _entity_dump(hass, e)
+        for e in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    ]
+    result = {
+        "entry": {"title": entry.title, "devices": placeholders},
+        "entities": entities,
+    }
+    return _scrub(async_redact_data(result, TO_REDACT), secrets)
