@@ -16,6 +16,7 @@ from .const import MAX_INFO_PAYLOAD, SUPPORTED_PROTOCOL, TOPIC_BASE
 _DEVICE_ID_RE = re.compile(r"[a-z0-9_]{1,64}")
 _FEATURE_RE = re.compile(r"[a-z0-9_]{1,64}")
 _MAX_FEATURES = 64
+_MAX_PROTOCOL = 1000
 # A version as the app publishes it. Matched in full (re.fullmatch), so nothing can
 # follow it: values end up in markdown (repairs, the discovery dialog).
 _VERSION_RE = re.compile(
@@ -108,7 +109,11 @@ def info_from_dict(data: Any) -> AppInfo | None:
     if not isinstance(data, dict):
         return None
     protocol = data.get("protocol")
-    if not isinstance(protocol, int) or isinstance(protocol, bool):
+    if (
+        not isinstance(protocol, int)
+        or isinstance(protocol, bool)
+        or not 0 < protocol < _MAX_PROTOCOL
+    ):
         protocol = None
     features = data.get("features")
     feature_list: tuple[str, ...] = ()

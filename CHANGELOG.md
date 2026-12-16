@@ -31,6 +31,8 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   does not fire when the PC goes offline during a meeting (M3).
   *NL: De blueprints draaien hun wijziging alleen terug bij een echt einde van een
   meeting; "Meeting afgelopen" vuurt niet als de pc tijdens een meeting offline gaat.*
+- The info protocol only counts as a number between 1 and 999 (L1).
+  *NL: Het info-protocol telt alleen als getal tussen 1 en 999.*
 
 ### Fixed
 
