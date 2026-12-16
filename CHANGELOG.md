@@ -77,6 +77,11 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 - Versions and release tags only accept ASCII digits; other Unicode digits no longer
   count as a version number (N3).
   *NL: Versies en releasetags accepteren alleen ASCII-cijfers.*
+- The release link is built from the validated tag
+  (`https://github.com/mhoogenbosch/teams-ha-link/releases/tag/<tag>`); the link GitHub's
+  API sends is no longer used at all (N4).
+  *NL: De releaselink wordt opgebouwd uit de gecontroleerde tag; de link uit de GitHub-API
+  wordt niet meer gebruikt.*
 
 ### Fixed
 

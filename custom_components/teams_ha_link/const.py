@@ -44,8 +44,6 @@ SCAN_SECONDS: Final = 2.0
 APP_REPO: Final = "mhoogenbosch/teams-ha-link"
 RELEASES_URL: Final = f"https://api.github.com/repos/{APP_REPO}/releases?per_page=100"
 RELEASES_PAGE_URL: Final = f"https://github.com/{APP_REPO}/releases"
-# A release link from the API is only used if it points into the app's own releases.
-RELEASE_HTML_PREFIX: Final = f"{RELEASES_PAGE_URL}/"
 RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
 
 # Issue ids (suffixed with the device id).
