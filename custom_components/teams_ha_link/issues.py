@@ -5,14 +5,20 @@ A PC removed the app when it cleared its retained info message.
 
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant, callback
+from datetime import datetime
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later
 
 from .const import (
+    CONF_DEVICE_ID,
     DOMAIN,
     ISSUE_OUTDATED,
     ISSUE_PC_REMOVED,
     ISSUE_PROTOCOL,
+    PC_REMOVED_DELAY,
     SUPPORTED_PROTOCOL,
 )
 from .github import LatestRelease
@@ -65,6 +71,43 @@ def async_create_pc_removed_issue(
         translation_placeholders={"title": title},
         data={"entry_id": entry_id},
     )
+
+
+class PcRemovedIssueTimer:
+    """Raise the "PC removed" repair only after PC_REMOVED_DELAY s without real info.
+
+    A change of only the discovery prefix in the app clears the info and publishes it
+    again right after; that must not flash a repair.
+    """
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Prepare a timer for one PC entry."""
+        self._hass = hass
+        self._entry = entry
+        self._cancel: CALLBACK_TYPE | None = None
+
+    @callback
+    def async_schedule(self) -> None:
+        """Start the delay, unless it is already running."""
+        if self._cancel is None:
+            self._cancel = async_call_later(self._hass, PC_REMOVED_DELAY, self._fire)
+
+    @callback
+    def async_cancel(self) -> None:
+        """Stop the delay: real info arrived, or the entry unloads."""
+        if self._cancel is not None:
+            self._cancel()
+            self._cancel = None
+
+    @callback
+    def _fire(self, _now: datetime) -> None:
+        self._cancel = None
+        async_create_pc_removed_issue(
+            self._hass,
+            self._entry.data[CONF_DEVICE_ID],
+            self._entry.title,
+            self._entry.entry_id,
+        )
 
 
 @callback

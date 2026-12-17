@@ -50,6 +50,9 @@ RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
 ISSUE_OUTDATED: Final = "app_outdated"
 ISSUE_PROTOCOL: Final = "unsupported_protocol"
 ISSUE_PC_REMOVED: Final = "pc_removed"
+# Seconds without real info after a clear before the "PC removed" repair appears. A
+# change of only the discovery prefix in the app clears and then republishes the info.
+PC_REMOVED_DELAY: Final = 45
 
 # Keys of the app's MQTT Discovery entities used by triggers, conditions and the aggregate.
 KEY_IN_MEETING: Final = "in_meeting"
