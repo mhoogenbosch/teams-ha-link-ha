@@ -117,6 +117,26 @@ def async_delete_pc_removed_issue(hass: HomeAssistant, device_id: str) -> None:
 
 
 @callback
+def async_delete_orphaned_pc_removed_issues(hass: HomeAssistant) -> None:
+    """Delete "PC removed" repairs whose config entry no longer exists.
+
+    The issue is persistent, so one can outlive its entry if the entry was removed
+    without our remove hook running.
+    """
+    registry = ir.async_get(hass)
+    prefix = f"{ISSUE_PC_REMOVED}_"
+    for (domain, issue_id), issue in list(registry.issues.items()):
+        if domain != DOMAIN or not issue_id.startswith(prefix):
+            continue
+        entry_id = (issue.data or {}).get("entry_id")
+        if (
+            not isinstance(entry_id, str)
+            or hass.config_entries.async_get_entry(entry_id) is None
+        ):
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+@callback
 def async_update_issues(
     hass: HomeAssistant,
     device_id: str,
