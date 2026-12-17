@@ -4,49 +4,50 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
+import probatio as vol
 
-from homeassistant.components.repairs import RepairsFlow
+from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers import issue_registry as ir
 
 
 class RemovePcRepairFlow(RepairsFlow):
-    """Ask once, then remove the entry of a PC that removed the app."""
+    """Ask once, then remove the entry of a PC that removed the app.
 
-    def __init__(self, entry_id: str | None) -> None:
-        """Remember which entry to remove."""
-        self._entry_id = entry_id
+    The repairs manager sets `self.data` to the issue's data (it holds the entry id).
+    """
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> RepairsFlowResult:
         """Start with the confirmation."""
         return await self.async_step_confirm()
 
     async def async_step_confirm(
         self, user_input: dict[str, Any] | None = None
-    ) -> FlowResult:
+    ) -> RepairsFlowResult:
         """Remove the entry once the user confirms."""
-        entry = (
-            self.hass.config_entries.async_get_entry(self._entry_id)
-            if self._entry_id
-            else None
-        )
         if user_input is not None:
-            if entry is not None:
-                await self.hass.config_entries.async_remove(entry.entry_id)
+            if (entry_id := self._entry_id()) is not None and (
+                self.hass.config_entries.async_get_entry(entry_id) is not None
+            ):
+                await self.hass.config_entries.async_remove(entry_id)
             return self.async_create_entry(data={})
+        # The same name as in the repairs list, also when the entry is already gone.
+        issue = ir.async_get(self.hass).async_get_issue(self.handler, self.issue_id)
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({}),
-            description_placeholders={"title": entry.title if entry else "?"},
+            description_placeholders=issue.translation_placeholders if issue else None,
         )
+
+    def _entry_id(self) -> str | None:
+        entry_id = (getattr(self, "data", None) or {}).get("entry_id")
+        return entry_id if isinstance(entry_id, str) else None
 
 
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, str | int | float | None] | None
 ) -> RepairsFlow:
     """Create the fix flow for a fixable issue of this integration."""
-    entry_id = data.get("entry_id") if data else None
-    return RemovePcRepairFlow(entry_id if isinstance(entry_id, str) else None)
+    return RemovePcRepairFlow()
