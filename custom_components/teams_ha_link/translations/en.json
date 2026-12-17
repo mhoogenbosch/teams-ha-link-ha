@@ -93,7 +93,7 @@
         "step": {
           "confirm": {
             "title": "Teams HA Link was removed from {title}",
-            "description": "This PC removed Teams HA Link. Remove the integration entry?\n\n`{title}` cleared its info message on MQTT. The app does that on **Remove app data**, or when it moves to another device id. Removing the entry also removes its companion device and update entity. If the PC sends its info again before you choose, this repair goes away by itself."
+            "description": "This PC removed Teams HA Link. Remove the integration entry?\n\n`{title}` cleared its info message on MQTT. The app does that on **Remove app data**, or when it moves to another device id. Removing the entry also removes its companion device and update entity. Automations that use this PC's device triggers or conditions, and person helpers that refer to this PC, will stop working. If the PC sends its info again before you choose, this repair goes away by itself."
           }
         },
         "abort": {
