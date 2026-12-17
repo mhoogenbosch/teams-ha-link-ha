@@ -32,6 +32,7 @@ from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import (
     PcRemovedIssueTimer,
     async_delete_issues,
+    async_delete_orphaned_pc_removed_issues,
     async_delete_pc_removed_issue,
     async_update_issues,
     info_shows_pc_is_back,
@@ -83,6 +84,7 @@ def is_person_entry(entry: ConfigEntry) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) -> bool:
     """Set up a PC or a person aggregate."""
+    async_delete_orphaned_pc_removed_issues(hass)
     if is_person_entry(entry):
         entry.runtime_data = None
         await hass.config_entries.async_forward_entry_setups(entry, PERSON_PLATFORMS)

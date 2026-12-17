@@ -324,3 +324,19 @@ async def test_repair_waits_for_the_info_to_stay_cleared(
     async_fire_time_changed(hass, now + timedelta(seconds=PC_REMOVED_DELAY * 8))
     await hass.async_block_till_done()
     assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+
+async def test_setup_deletes_orphaned_repairs(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    # Left behind by an entry that no longer exists.
+    async_create_pc_removed_issue(hass, "old_pc", "Old PC", "gone")
+    # The current PC's repair, from before a restart: its entry still exists.
+    async_create_pc_removed_issue(hass, DEVICE_ID, TITLE, pc_entry.entry_id)
+    await _setup(hass, pc_entry, aioclient_mock)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, "pc_removed_old_pc") is None
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
