@@ -20,10 +20,15 @@ from custom_components.teams_ha_link.issues import async_create_pc_removed_issue
 from custom_components.teams_ha_link.models import parse_info
 from custom_components.teams_ha_link.repairs import async_create_fix_flow
 from custom_components.teams_ha_link.seen import async_remember_info
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import (
+    SOURCE_MQTT,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.setup import async_setup_component
 
 from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, TITLE, info_payload, release
@@ -239,3 +244,37 @@ async def test_fix_flow_aborts_when_real_info_was_seen(
     assert result["type"] == "abort"
     assert result["reason"] == "pc_is_back"
     assert hass.config_entries.async_get_entry(pc_entry.entry_id) is not None
+
+
+async def test_discovery_clears_the_repair_of_a_disabled_entry(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_set_disabled_by(
+        pc_entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+    # The PC is back; only MQTT discovery sees it, the entry does not listen.
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_MQTT},
+        data=MqttServiceInfo(
+            topic=INFO_TOPIC,
+            payload=info_payload(),
+            qos=1,
+            retain=True,
+            subscribed_topic="teamshalink/+/info",
+            timestamp=0,
+        ),
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
