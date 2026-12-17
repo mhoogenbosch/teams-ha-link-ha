@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
+    async_fire_time_changed,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant_custom_component.typing import (
@@ -12,7 +15,7 @@ from pytest_homeassistant_custom_component.typing import (
     MqttMockHAClient,
 )
 
-from custom_components.teams_ha_link.const import DOMAIN
+from custom_components.teams_ha_link.const import DOMAIN, PC_REMOVED_DELAY
 from custom_components.teams_ha_link.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -30,6 +33,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.setup import async_setup_component
+from homeassistant.util.dt import utcnow
 
 from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, TITLE, info_payload, release
 
@@ -42,6 +46,14 @@ async def _setup(
     aioclient_mock.get(RELEASES_URL, json=[release("v0.1.0")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def _clear(hass: HomeAssistant) -> None:
+    """Clear the retained info, as Remove app data does, and let the delay pass."""
+    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=True)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=PC_REMOVED_DELAY + 1))
     await hass.async_block_till_done()
 
 
@@ -58,8 +70,7 @@ async def test_cleared_info_raises_a_fixable_repair(
     assert issues.async_get_issue(DOMAIN, REMOVED) is None
 
     # Remove app data on the PC clears the retained info message.
-    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=True)
-    await hass.async_block_till_done()
+    await _clear(hass)
     issue = issues.async_get_issue(DOMAIN, REMOVED)
     assert issue is not None
     assert issue.is_fixable
@@ -86,8 +97,7 @@ async def test_info_again_clears_the_repair(
     pc_entry: MockConfigEntry,
 ) -> None:
     await _setup(hass, pc_entry, aioclient_mock)
-    async_fire_mqtt_message(hass, INFO_TOPIC, "")
-    await hass.async_block_till_done()
+    await _clear(hass)
     issues = ir.async_get(hass)
     assert issues.async_get_issue(DOMAIN, REMOVED) is not None
 
@@ -142,8 +152,7 @@ async def test_fix_flow_removes_the_entry(
 ) -> None:
     assert await async_setup_component(hass, "repairs", {})
     await _setup(hass, pc_entry, aioclient_mock)
-    async_fire_mqtt_message(hass, INFO_TOPIC, "")
-    await hass.async_block_till_done()
+    await _clear(hass)
     issues = ir.async_get(hass)
     assert issues.async_get_issue(DOMAIN, REMOVED) is not None
 
@@ -202,8 +211,7 @@ async def test_fix_flow_aborts_when_the_pc_comes_back_meanwhile(
 ) -> None:
     assert await async_setup_component(hass, "repairs", {})
     await _setup(hass, pc_entry, aioclient_mock)
-    async_fire_mqtt_message(hass, INFO_TOPIC, "")
-    await hass.async_block_till_done()
+    await _clear(hass)
     client = await hass_client()
     result = await _start_fix_flow(client)
     assert result["step_id"] == "confirm"
@@ -231,8 +239,7 @@ async def test_fix_flow_aborts_when_real_info_was_seen(
 ) -> None:
     assert await async_setup_component(hass, "repairs", {})
     await _setup(hass, pc_entry, aioclient_mock)
-    async_fire_mqtt_message(hass, INFO_TOPIC, "")
-    await hass.async_block_till_done()
+    await _clear(hass)
     client = await hass_client()
     result = await _start_fix_flow(client)
 
@@ -253,8 +260,7 @@ async def test_discovery_clears_the_repair_of_a_disabled_entry(
     pc_entry: MockConfigEntry,
 ) -> None:
     await _setup(hass, pc_entry, aioclient_mock)
-    async_fire_mqtt_message(hass, INFO_TOPIC, "")
-    await hass.async_block_till_done()
+    await _clear(hass)
     assert await hass.config_entries.async_set_disabled_by(
         pc_entry.entry_id, ConfigEntryDisabler.USER
     )
@@ -278,3 +284,43 @@ async def test_discovery_clears_the_repair_of_a_disabled_entry(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+
+async def test_repair_waits_for_the_info_to_stay_cleared(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    issues = ir.async_get(hass)
+    now = utcnow()
+
+    # A change of only the discovery prefix: cleared, then published again.
+    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=True)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, now + timedelta(seconds=PC_REMOVED_DELAY - 5))
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, now + timedelta(seconds=PC_REMOVED_DELAY * 3))
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+    # Cleared and then unloaded within the delay: nothing fires afterwards.
+    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=True)
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    async_fire_time_changed(hass, now + timedelta(seconds=PC_REMOVED_DELAY * 6))
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+    # Cleared and silent for the whole delay: the repair appears.
+    assert await hass.config_entries.async_setup(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=True)
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, now + timedelta(seconds=PC_REMOVED_DELAY * 8))
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None

@@ -30,7 +30,7 @@ from .const import (
 from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import (
-    async_create_pc_removed_issue,
+    PcRemovedIssueTimer,
     async_delete_issues,
     async_delete_pc_removed_issue,
     async_update_issues,
@@ -139,18 +139,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     entry.async_on_unload(data.async_add_listener(update_issues))
     entry.async_on_unload(releases.async_add_listener(update_issues))
 
+    removed_issue = PcRemovedIssueTimer(hass, entry)
+    entry.async_on_unload(removed_issue.async_cancel)
+
     @callback
     def info_received(msg: mqtt.ReceiveMessage) -> None:
         if not msg.payload:
             # An empty retained message: the app moved to another device id or was
-            # removed. Only this clears what we know, and it offers to remove the entry
-            # (issue #7). A plain `offline` on availability never gets here: that is a
+            # removed. Only this clears what we know, and after PC_REMOVED_DELAY s
+            # without real info it offers to remove the entry (issue #7). A plain `offline` on availability never gets here: that is a
             # normal quit. A missing message at startup (cleared while Home Assistant
             # was down) is not acted on either: the broker may simply have lost its
             # retained messages, so silence is no proof the app is gone.
             async_remember_info(hass, device_id, None)
             data.async_set_info(None)
-            async_create_pc_removed_issue(hass, device_id, entry.title, entry.entry_id)
+            removed_issue.async_schedule()
             return
         info = parse_info(msg.payload)
         if info is None:
@@ -162,6 +165,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
             return
         async_remember_info(hass, device_id, info)
         if info_shows_pc_is_back(device_id, info):
+            removed_issue.async_cancel()
             async_delete_pc_removed_issue(hass, device_id)
         data.async_set_info(info)
 
