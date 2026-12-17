@@ -34,6 +34,7 @@ from .issues import (
     async_delete_issues,
     async_delete_pc_removed_issue,
     async_update_issues,
+    info_shows_pc_is_back,
 )
 from .models import AppInfo, parse_info
 from .seen import async_remember_info
@@ -160,7 +161,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
             _LOGGER.debug("Ignoring info with a mismatching device id on %s", msg.topic)
             return
         async_remember_info(hass, device_id, info)
-        async_delete_pc_removed_issue(hass, device_id)
+        if info_shows_pc_is_back(device_id, info):
+            async_delete_pc_removed_issue(hass, device_id)
         data.async_set_info(info)
 
     entry.async_on_unload(
