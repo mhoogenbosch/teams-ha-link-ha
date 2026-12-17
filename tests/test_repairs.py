@@ -15,7 +15,13 @@ from pytest_homeassistant_custom_component.typing import (
     MqttMockHAClient,
 )
 
-from custom_components.teams_ha_link.const import DOMAIN, PC_REMOVED_DELAY
+from custom_components.teams_ha_link.const import (
+    CONF_DEVICE_ID,
+    CONF_ENTRY_TYPE,
+    DOMAIN,
+    ENTRY_TYPE_PC,
+    PC_REMOVED_DELAY,
+)
 from custom_components.teams_ha_link.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -340,3 +346,90 @@ async def test_setup_deletes_orphaned_repairs(
     issues = ir.async_get(hass)
     assert issues.async_get_issue(DOMAIN, "pc_removed_old_pc") is None
     assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+
+async def test_removing_the_entry_deletes_the_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    await _clear(hass)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+    await hass.config_entries.async_remove(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+
+async def test_a_second_pc_stays_untouched(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        title="Teams HA Link (other)",
+        unique_id="other_pc",
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_PC, CONF_DEVICE_ID: "other_pc"},
+    )
+    other.add_to_hass(hass)
+    await _setup(hass, pc_entry, aioclient_mock)
+    assert other.state is ConfigEntryState.LOADED
+    async_fire_mqtt_message(
+        hass, "teamshalink/other_pc/info", info_payload(device_id="other_pc")
+    )
+    await _clear(hass)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+    assert issues.async_get_issue(DOMAIN, "pc_removed_other_pc") is None
+
+    client = await hass_client()
+    result = await _start_fix_flow(client)
+    resp = await client.post(f"/api/repairs/issues/fix/{result['flow_id']}", json={})
+    assert (await resp.json())["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(pc_entry.entry_id) is None
+    assert other.state is ConfigEntryState.LOADED
+    assert issues.async_get_issue(DOMAIN, "pc_removed_other_pc") is None
+
+
+async def test_reload_keeps_an_open_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    await _clear(hass)
+    assert await hass.config_entries.async_reload(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert pc_entry.state is ConfigEntryState.LOADED
+    assert ir.async_get(hass).async_get_issue(DOMAIN, REMOVED) is not None
+
+
+async def test_remove_and_add_again_leaves_no_stale_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    await _clear(hass)
+    await hass.config_entries.async_remove(pc_entry.entry_id)
+    await hass.async_block_till_done()
+
+    again = MockConfigEntry(
+        domain=DOMAIN,
+        title=TITLE,
+        unique_id=DEVICE_ID,
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_PC, CONF_DEVICE_ID: DEVICE_ID},
+    )
+    again.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(again.entry_id)
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, REMOVED) is None
