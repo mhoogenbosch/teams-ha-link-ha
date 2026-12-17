@@ -93,6 +93,12 @@ async def test_info_again_clears_the_repair(
     await hass.async_block_till_done()
     assert issues.async_get_issue(DOMAIN, REMOVED) is not None
 
+    # A bare object, or info without a device id or protocol, proves nothing either.
+    for payload in ("{}", '{"protocol": 1}', f'{{"device_id": "{DEVICE_ID}"}}'):
+        async_fire_mqtt_message(hass, INFO_TOPIC, payload)
+        await hass.async_block_till_done()
+        assert issues.async_get_issue(DOMAIN, REMOVED) is not None, payload
+
     async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
     await hass.async_block_till_done()
     assert issues.async_get_issue(DOMAIN, REMOVED) is None

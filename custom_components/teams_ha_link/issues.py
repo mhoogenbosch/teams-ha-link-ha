@@ -34,6 +34,16 @@ def pc_removed_issue_id(device_id: str) -> str:
     return f"{ISSUE_PC_REMOVED}_{device_id}"
 
 
+def info_shows_pc_is_back(device_id: str, info: AppInfo | None) -> bool:
+    """Return True only for real info from this PC: its own device id and a protocol.
+
+    A bare `{}` or a payload without a device id parses, but proves nothing.
+    """
+    return (
+        info is not None and info.device_id == device_id and info.protocol is not None
+    )
+
+
 @callback
 def async_create_pc_removed_issue(
     hass: HomeAssistant, device_id: str, title: str, entry_id: str
