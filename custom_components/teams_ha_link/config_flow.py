@@ -46,6 +46,7 @@ from .const import (
     SCAN_SECONDS,
     SUPPORTED_PROTOCOL,
 )
+from .issues import async_delete_pc_removed_issue, info_shows_pc_is_back
 from .models import AppInfo, device_id_from_topic, info_from_dict, parse_info
 from .seen import async_remember_info, async_seen_infos
 
@@ -126,6 +127,10 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         # Remember first: when fake topics fill the flow limit, a real PC must still
         # show up in the manual list. The cache has its own cap (MAX_SEEN).
         async_remember_info(self.hass, device_id, info)
+        if info_shows_pc_is_back(device_id, info):
+            # Also when the PC's entry is disabled or not loaded: then no entry
+            # subscription is there to clear the "PC removed" repair.
+            async_delete_pc_removed_issue(self.hass, device_id)
         in_progress = [
             flow
             for flow in self._async_in_progress(include_uninitialized=True)
