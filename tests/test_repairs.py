@@ -16,6 +16,7 @@ from custom_components.teams_ha_link.const import DOMAIN
 from custom_components.teams_ha_link.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.teams_ha_link.issues import async_create_pc_removed_issue
 from custom_components.teams_ha_link.repairs import async_create_fix_flow
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -156,12 +157,16 @@ async def test_fix_flow_removes_the_entry(
 
 
 async def test_fix_flow_for_an_entry_that_is_already_gone(hass: HomeAssistant) -> None:
+    async_create_pc_removed_issue(hass, DEVICE_ID, TITLE, "missing")
     flow = await async_create_fix_flow(hass, REMOVED, {"entry_id": "missing"})
     flow.hass = hass
     flow.handler = DOMAIN
     flow.flow_id = "test"
+    flow.issue_id = REMOVED
+    flow.data = {"entry_id": "missing"}
     result = await flow.async_step_init()
     assert result["type"] is FlowResultType.FORM
-    assert result["description_placeholders"] == {"title": "?"}
+    # The name from the issue, as in the repairs list; never "?".
+    assert result["description_placeholders"] == {"title": TITLE}
     result = await flow.async_step_confirm({})
     assert result["type"] is FlowResultType.CREATE_ENTRY
