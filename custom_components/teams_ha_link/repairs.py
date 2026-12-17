@@ -10,6 +10,10 @@ from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
+from .const import ISSUE_PC_REMOVED
+from .issues import info_shows_pc_is_back
+from .seen import async_seen_infos
+
 
 class RemovePcRepairFlow(RepairsFlow):
     """Ask once, then remove the entry of a PC that removed the app.
@@ -28,6 +32,9 @@ class RemovePcRepairFlow(RepairsFlow):
     ) -> RepairsFlowResult:
         """Remove the entry once the user confirms."""
         if user_input is not None:
+            if self._pc_is_back():
+                # The PC sent its info again while this dialog was open.
+                return self.async_abort(reason="pc_is_back")
             if (entry_id := self._entry_id()) is not None and (
                 self.hass.config_entries.async_get_entry(entry_id) is not None
             ):
@@ -40,6 +47,14 @@ class RemovePcRepairFlow(RepairsFlow):
             data_schema=vol.Schema({}),
             description_placeholders=issue.translation_placeholders if issue else None,
         )
+
+    def _pc_is_back(self) -> bool:
+        """Return True if the issue is gone or real info from the PC was seen since."""
+        if ir.async_get(self.hass).async_get_issue(self.handler, self.issue_id) is None:
+            return True
+        device_id = self.issue_id.removeprefix(f"{ISSUE_PC_REMOVED}_")
+        info = async_seen_infos(self.hass).get(device_id)
+        return info_shows_pc_is_back(device_id, info)
 
     def _entry_id(self) -> str | None:
         entry_id = (getattr(self, "data", None) or {}).get("entry_id")

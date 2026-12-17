@@ -95,6 +95,9 @@
             "title": "Teams HA Link was removed from {title}",
             "description": "This PC removed Teams HA Link. Remove the integration entry?\n\n`{title}` cleared its info message on MQTT. The app does that on **Remove app data**, or when it moves to another device id. Removing the entry also removes its companion device and update entity. If the PC sends its info again before you choose, this repair goes away by itself."
           }
+        },
+        "abort": {
+          "pc_is_back": "The PC sent its info again, so Teams HA Link is back on it. The integration entry was not removed."
         }
       }
     }

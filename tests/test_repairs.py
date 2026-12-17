@@ -17,7 +17,9 @@ from custom_components.teams_ha_link.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.teams_ha_link.issues import async_create_pc_removed_issue
+from custom_components.teams_ha_link.models import parse_info
 from custom_components.teams_ha_link.repairs import async_create_fix_flow
+from custom_components.teams_ha_link.seen import async_remember_info
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -176,3 +178,64 @@ async def test_fix_flow_for_an_entry_that_is_already_gone(hass: HomeAssistant) -
     assert result["description_placeholders"] == {"title": TITLE}
     result = await flow.async_step_confirm({})
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def _start_fix_flow(client) -> dict:
+    resp = await client.post(
+        "/api/repairs/issues/fix", json={"handler": DOMAIN, "issue_id": REMOVED}
+    )
+    assert resp.status == 200
+    return await resp.json()
+
+
+async def test_fix_flow_aborts_when_the_pc_comes_back_meanwhile(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    client = await hass_client()
+    result = await _start_fix_flow(client)
+    assert result["step_id"] == "confirm"
+
+    # The PC republishes its info while the dialog is open: the issue goes away...
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, REMOVED) is None
+
+    # ...and submitting the stale dialog must not remove the entry.
+    resp = await client.post(f"/api/repairs/issues/fix/{result['flow_id']}", json={})
+    assert resp.status == 200
+    result = await resp.json()
+    assert result["type"] == "abort"
+    assert result["reason"] == "pc_is_back"
+    assert hass.config_entries.async_get_entry(pc_entry.entry_id) is not None
+
+
+async def test_fix_flow_aborts_when_real_info_was_seen(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    client = await hass_client()
+    result = await _start_fix_flow(client)
+
+    # Real info reached the cache by another route, the issue is still there.
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, REMOVED) is not None
+    resp = await client.post(f"/api/repairs/issues/fix/{result['flow_id']}", json={})
+    result = await resp.json()
+    assert result["type"] == "abort"
+    assert result["reason"] == "pc_is_back"
+    assert hass.config_entries.async_get_entry(pc_entry.entry_id) is not None
