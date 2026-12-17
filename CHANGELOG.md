@@ -7,12 +7,15 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 ### New
 
 - Repair issue when a PC removes the app: the app clears its info message on **Remove app
-  data** (or when it moves to another device id), and Home Assistant now offers to remove
-  the integration entry for that PC. Fixing it asks for confirmation and removes the entry;
-  nothing is removed automatically. The issue goes away by itself when the PC sends its
-  info again. An `offline` PC, or no info message at startup, never raises it.
-  *NL: Reparatiemelding als een pc de app verwijdert, met de vraag of de
-  integratie-vermelding weg mag; verwijderen gebeurt pas na bevestiging.*
+  data** (or when it moves to another device id), and after 45 seconds without new info
+  Home Assistant offers to remove the integration entry for that PC. Fixing it asks for
+  confirmation and removes the entry; nothing is removed automatically. The issue goes
+  away by itself when the PC sends its info again, and a dialog that is still open then
+  stops without removing anything. An `offline` PC, or no info message at startup, never
+  raises it.
+  *NL: Reparatiemelding als een pc de app verwijdert (na 45 seconden zonder nieuwe info),
+  met de vraag of de integratie-vermelding weg mag; verwijderen gebeurt pas na
+  bevestiging, en niet als de pc intussen terug is.*
 
 ## v0.1.0 - 2026-12-16
 
