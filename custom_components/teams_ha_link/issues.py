@@ -1,11 +1,20 @@
-"""Repair issues: app outdated, and an `info` protocol this integration does not know."""
+"""Repair issues: app outdated, unknown `info` protocol, and a PC that removed the app.
+
+A PC removed the app when it cleared its retained info message.
+"""
 
 from __future__ import annotations
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 
-from .const import DOMAIN, ISSUE_OUTDATED, ISSUE_PROTOCOL, SUPPORTED_PROTOCOL
+from .const import (
+    DOMAIN,
+    ISSUE_OUTDATED,
+    ISSUE_PC_REMOVED,
+    ISSUE_PROTOCOL,
+    SUPPORTED_PROTOCOL,
+)
 from .github import LatestRelease
 from .models import AppInfo, is_outdated_by_minor
 
@@ -18,6 +27,40 @@ def outdated_issue_id(device_id: str) -> str:
 def protocol_issue_id(device_id: str) -> str:
     """Return the issue id for an unsupported protocol on one PC."""
     return f"{ISSUE_PROTOCOL}_{device_id}"
+
+
+def pc_removed_issue_id(device_id: str) -> str:
+    """Return the issue id for a PC whose info message was cleared."""
+    return f"{ISSUE_PC_REMOVED}_{device_id}"
+
+
+@callback
+def async_create_pc_removed_issue(
+    hass: HomeAssistant, device_id: str, title: str, entry_id: str
+) -> None:
+    """Offer to remove the entry of a PC that cleared its info message (issue #7).
+
+    The app clears it on Remove app data (or when it moves to another device id). The
+    issue is persistent: after a restart the broker has no retained info to say so again,
+    and an absent message alone never raises it. Nothing is removed without the user.
+    """
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        pc_removed_issue_id(device_id),
+        is_fixable=True,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_PC_REMOVED,
+        translation_placeholders={"title": title},
+        data={"entry_id": entry_id},
+    )
+
+
+@callback
+def async_delete_pc_removed_issue(hass: HomeAssistant, device_id: str) -> None:
+    """Stop offering removal: the PC sent its info again, or its entry is gone."""
+    ir.async_delete_issue(hass, DOMAIN, pc_removed_issue_id(device_id))
 
 
 @callback
@@ -71,6 +114,10 @@ def async_update_issues(
 
 @callback
 def async_delete_issues(hass: HomeAssistant, device_id: str) -> None:
-    """Remove all issues for one PC."""
+    """Remove the issues that follow the live info of one PC (on unload).
+
+    The "PC removed" issue stays: it is still true while the entry is unloaded, and it is
+    removed with the entry or when the PC sends its info again.
+    """
     ir.async_delete_issue(hass, DOMAIN, protocol_issue_id(device_id))
     ir.async_delete_issue(hass, DOMAIN, outdated_issue_id(device_id))

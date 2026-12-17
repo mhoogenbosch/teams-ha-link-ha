@@ -1,0 +1,167 @@
+"""Tests for the "PC removed" repair (issue #7)."""
+
+from __future__ import annotations
+
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+)
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant_custom_component.typing import (
+    ClientSessionGenerator,
+    MqttMockHAClient,
+)
+
+from custom_components.teams_ha_link.const import DOMAIN
+from custom_components.teams_ha_link.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.teams_ha_link.repairs import async_create_fix_flow
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
+from homeassistant.setup import async_setup_component
+
+from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, TITLE, info_payload, release
+
+REMOVED = f"pc_removed_{DEVICE_ID}"
+
+
+async def _setup(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(RELEASES_URL, json=[release("v0.1.0")])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_cleared_info_raises_a_fixable_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+    # Remove app data on the PC clears the retained info message.
+    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=True)
+    await hass.async_block_till_done()
+    issue = issues.async_get_issue(DOMAIN, REMOVED)
+    assert issue is not None
+    assert issue.is_fixable
+    assert issue.is_persistent
+    assert issue.translation_key == "pc_removed"
+    assert issue.translation_placeholders == {"title": TITLE}
+    assert issue.data == {"entry_id": pc_entry.entry_id}
+    # Nothing is removed by itself.
+    assert pc_entry.state is ConfigEntryState.LOADED
+
+    diag = await async_get_config_entry_diagnostics(hass, pc_entry)
+    assert diag["pc_removed_repair"] is True
+
+    # It stays across an unload (still true), unlike the live-info issues.
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+
+async def test_info_again_clears_the_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+    # An unreadable message is not proof the app is back.
+    async_fire_mqtt_message(hass, INFO_TOPIC, "not json")
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+    # Nor is info for another device id.
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(device_id="other_pc"))
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+    diag = await async_get_config_entry_diagnostics(hass, pc_entry)
+    assert diag["pc_removed_repair"] is False
+
+
+async def test_offline_or_silence_does_not_raise_it(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    # Startup without any retained info (the broker may have lost it): nothing.
+    await _setup(hass, pc_entry, aioclient_mock)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    # A normal quit: the app marks itself offline and keeps its info.
+    async_fire_mqtt_message(
+        hass, f"teamshalink/{DEVICE_ID}/availability", "offline", retain=True
+    )
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+
+
+async def test_fix_flow_removes_the_entry(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, REMOVED) is not None
+
+    # Through the repairs API, as the frontend does it.
+    client = await hass_client()
+    resp = await client.post(
+        "/api/repairs/issues/fix", json={"handler": DOMAIN, "issue_id": REMOVED}
+    )
+    assert resp.status == 200
+    result = await resp.json()
+    assert result["type"] == "form"
+    assert result["step_id"] == "confirm"
+    assert result["description_placeholders"] == {"title": TITLE}
+
+    resp = await client.post(f"/api/repairs/issues/fix/{result['flow_id']}", json={})
+    assert resp.status == 200
+    result = await resp.json()
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_get_entry(pc_entry.entry_id) is None
+    assert issues.async_get_issue(DOMAIN, REMOVED) is None
+    # The companion device goes with the entry.
+    assert not dr.async_entries_for_config_entry(dr.async_get(hass), pc_entry.entry_id)
+
+
+async def test_fix_flow_for_an_entry_that_is_already_gone(hass: HomeAssistant) -> None:
+    flow = await async_create_fix_flow(hass, REMOVED, {"entry_id": "missing"})
+    flow.hass = hass
+    flow.handler = DOMAIN
+    flow.flow_id = "test"
+    result = await flow.async_step_init()
+    assert result["type"] is FlowResultType.FORM
+    assert result["description_placeholders"] == {"title": "?"}
+    result = await flow.async_step_confirm({})
+    assert result["type"] is FlowResultType.CREATE_ENTRY

@@ -86,6 +86,17 @@
     "unsupported_protocol": {
       "title": "Teams HA Link op {title} is nieuwer dan deze integratie",
       "description": "`{title}` spreekt info-protocol `{protocol}`, maar deze integratie begrijpt alleen protocol {supported}. De eigen MQTT-entiteiten van de app blijven werken; werk deze integratie bij om de extra functies weer gelijk te trekken."
+    },
+    "pc_removed": {
+      "title": "Teams HA Link is verwijderd van {title}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Teams HA Link is verwijderd van {title}",
+            "description": "Deze pc heeft Teams HA Link verwijderd. De integratie-vermelding verwijderen?\n\n`{title}` heeft zijn info-bericht op MQTT gewist. De app doet dat bij **App-gegevens verwijderen**, of als hij een ander apparaat-id krijgt. Met de vermelding verdwijnen ook het bijbehorende companion-apparaat en de update-entiteit. Stuurt de pc zijn info opnieuw voordat je kiest, dan verdwijnt deze melding vanzelf."
+          }
+        }
+      }
     }
   },
   "device_automation": {

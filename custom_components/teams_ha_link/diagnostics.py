@@ -16,11 +16,16 @@ from typing import Any
 
 from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.core import HomeAssistant, split_entity_id
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 
 from . import TeamsHaLinkConfigEntry, is_person_entry
 from .const import CONF_DEVICE_ID, CONF_DEVICES, CONF_PERSON, DOMAIN
 from .helpers import companion_device_identifier, find_mqtt_device
+from .issues import pc_removed_issue_id
 
 TO_REDACT = {"name", "friendly_name", "title", "name_by_user", "original_name"}
 _PC_NAME_RE = re.compile(r"^Teams HA Link \((.+)\)$")
@@ -161,6 +166,11 @@ async def async_get_config_entry_diagnostics(
             {"version": release.version, "url": release.url} if release else None
         ),
         "releases_last_update_success": data.releases.last_update_success,
+        # The PC cleared its info message: the "PC removed" repair is open (issue #7).
+        "pc_removed_repair": ir.async_get(hass).async_get_issue(
+            DOMAIN, pc_removed_issue_id(device_id)
+        )
+        is not None,
         "devices": devices,
         "entities": entities,
     }
