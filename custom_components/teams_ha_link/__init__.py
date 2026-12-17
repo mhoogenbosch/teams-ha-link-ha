@@ -29,7 +29,12 @@ from .const import (
 )
 from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
-from .issues import async_delete_issues, async_update_issues
+from .issues import (
+    async_create_pc_removed_issue,
+    async_delete_issues,
+    async_delete_pc_removed_issue,
+    async_update_issues,
+)
 from .models import AppInfo, parse_info
 from .seen import async_remember_info
 
@@ -137,9 +142,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     def info_received(msg: mqtt.ReceiveMessage) -> None:
         if not msg.payload:
             # An empty retained message: the app moved to another device id or was
-            # removed. Only this clears what we know.
+            # removed. Only this clears what we know, and it offers to remove the entry
+            # (issue #7). A plain `offline` on availability never gets here: that is a
+            # normal quit. A missing message at startup (cleared while Home Assistant
+            # was down) is not acted on either: the broker may simply have lost its
+            # retained messages, so silence is no proof the app is gone.
             async_remember_info(hass, device_id, None)
             data.async_set_info(None)
+            async_create_pc_removed_issue(hass, device_id, entry.title, entry.entry_id)
             return
         info = parse_info(msg.payload)
         if info is None:
@@ -150,6 +160,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
             _LOGGER.debug("Ignoring info with a mismatching device id on %s", msg.topic)
             return
         async_remember_info(hass, device_id, info)
+        async_delete_pc_removed_issue(hass, device_id)
         data.async_set_info(info)
 
     entry.async_on_unload(
@@ -187,3 +198,4 @@ async def async_remove_entry(
     """Forget a removed PC; MQTT discovery offers it again from its retained info."""
     if not is_person_entry(entry):
         async_remember_info(hass, entry.data[CONF_DEVICE_ID], None)
+        async_delete_pc_removed_issue(hass, entry.data[CONF_DEVICE_ID])

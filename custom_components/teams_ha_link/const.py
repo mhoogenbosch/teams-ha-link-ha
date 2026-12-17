@@ -49,6 +49,7 @@ RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
 # Issue ids (suffixed with the device id).
 ISSUE_OUTDATED: Final = "app_outdated"
 ISSUE_PROTOCOL: Final = "unsupported_protocol"
+ISSUE_PC_REMOVED: Final = "pc_removed"
 
 # Keys of the app's MQTT Discovery entities used by triggers, conditions and the aggregate.
 KEY_IN_MEETING: Final = "in_meeting"

@@ -20,7 +20,10 @@ on top of that. It never replaces or copies the app's own entities.
   or token. Drafts and pre-releases are ignored.
 - **Repairs.** Home Assistant raises a repair issue when a PC runs an app that is a minor
   version (or more) behind, and when the app speaks a newer protocol than this
-  integration understands.
+  integration understands. When a PC removes the app (**Remove app data** clears its
+  info message on MQTT), a repair offers to remove that PC's integration entry; it asks
+  for confirmation first and clears itself if the PC comes back. A PC that is merely
+  offline, or one whose info message is missing at startup, never raises it.
 - **Automation triggers and conditions.** In the automation editor, pick the PC's
   companion device and choose *Meeting started*, *Meeting ended*, *Camera switched
   on/off*, *Muted* or *Unmuted*, or the matching conditions. Triggers fire only on a
