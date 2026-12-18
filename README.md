@@ -54,7 +54,9 @@ Since Home Assistant 2026.10 a device can belong to only one integration. The de
 MQTT Discovery creates for the app belongs to the MQTT integration, so this integration
 adds a small **companion device** per PC, called "Teams HA Link (*PC name*) companion".
 It holds the update entity and the automation triggers and conditions, and it is linked to
-the app's MQTT device ("connected via"). The app's own entities stay on the MQTT device.
+the app's MQTT device ("connected via"). Its device page shows the app version as the
+software version and the architecture as the hardware version. The app's own entities
+stay on the MQTT device.
 
 ## Requirements
 

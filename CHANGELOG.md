@@ -2,6 +2,16 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+### New
+
+- The companion device of each PC now shows the app version as its software version and
+  the architecture (such as x64 or arm64) as its hardware version, and both follow new
+  info from the app. A cleared or incomplete info message keeps what is shown.
+  *NL: Het companion-apparaat van elke pc toont nu de app-versie als softwareversie en de
+  architectuur als hardwareversie.*
+
 ## v0.1.1 - 2026-12-18
 
 ### New

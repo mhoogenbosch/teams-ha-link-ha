@@ -134,6 +134,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
         )
     )
 
+    entry.async_on_unload(
+        data.async_add_listener(
+            lambda: _async_update_device_versions(hass, companion.id, data.info)
+        )
+    )
+
     @callback
     def update_issues() -> None:
         async_update_issues(hass, device_id, entry.title, data.info, releases.data)
@@ -179,6 +185,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     await hass.config_entries.async_forward_entry_setups(entry, PC_PLATFORMS)
     return True
+
+
+@callback
+def _async_update_device_versions(
+    hass: HomeAssistant, device_id: str, info: AppInfo | None
+) -> None:
+    """Show the app version and architecture on the companion device (#46).
+
+    A cleared or partial info message keeps what is shown: unknown is not "none".
+    """
+    if info is None:
+        return
+    dev_reg = dr.async_get(hass)
+    if (device := dev_reg.async_get(device_id)) is None:
+        return
+    changes: dict[str, str] = {}
+    if info.version is not None and device.sw_version != info.version:
+        changes["sw_version"] = info.version
+    if info.arch is not None and device.hw_version != info.arch:
+        changes["hw_version"] = info.arch
+    if changes:
+        dev_reg.async_update_device(device_id, **changes)
 
 
 @callback

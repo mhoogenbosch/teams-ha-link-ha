@@ -337,3 +337,46 @@ async def test_not_ready_without_mqtt(
     pc_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(pc_entry.entry_id)
     assert pc_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_companion_device_shows_app_version_and_arch(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    dev_reg = dr.async_get(hass)
+
+    def companion() -> dr.DeviceEntry:
+        return dr.async_entries_for_config_entry(dev_reg, pc_entry.entry_id)[0]
+
+    # Nothing known yet.
+    assert companion().sw_version is None
+    assert companion().hw_version is None
+
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+    assert companion().sw_version == "0.1.0"
+    assert companion().hw_version == "x64"
+
+    # New info: both follow (#46).
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(version="0.1.3", arch="arm64")
+    )
+    await hass.async_block_till_done()
+    assert companion().sw_version == "0.1.3"
+    assert companion().hw_version == "arm64"
+
+    # A cleared message, or info without a version or arch, keeps what is shown.
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(version=None, arch=None))
+    await hass.async_block_till_done()
+    async_fire_mqtt_message(hass, INFO_TOPIC, "")
+    await hass.async_block_till_done()
+    assert companion().sw_version == "0.1.3"
+    assert companion().hw_version == "arm64"
+
+    # After a reload the versions stay on the device.
+    assert await hass.config_entries.async_reload(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert companion().sw_version == "0.1.3"
