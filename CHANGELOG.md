@@ -2,7 +2,7 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.1.2 - 2026-12-20
 
 ### New
 
@@ -16,8 +16,9 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 - A PC that clears its info message (**Remove app data**) before it was added no longer
   stays under *Discovered*: its pending discovery is cancelled, and it is offered again
-  as soon as it sends its info again. PCs that already have an entry keep the "PC
-  removed" repair, and an `offline` PC is not affected. (#19)
+  as soon as it sends its info again. This needs Home Assistant to be connected to the
+  broker at that moment. PCs that already have a loaded entry keep the "PC removed"
+  repair, and an `offline` PC is not affected. (#19)
   *NL: Een pc die zijn info wist vóórdat hij is toegevoegd, blijft niet meer onder
   Ontdekt staan; stuurt hij zijn info opnieuw, dan verschijnt hij weer.*
 
