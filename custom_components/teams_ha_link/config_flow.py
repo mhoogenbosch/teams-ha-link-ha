@@ -123,6 +123,7 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             if not discovery_info.payload:
                 # Cleared retained message: the app moved or was removed.
                 async_remember_info(self.hass, device_id, None)
+                self._async_abort_discovery_of(device_id)
             return self.async_abort(reason="invalid_discovery_info")
         # Remember first: when fake topics fill the flow limit, a real PC must still
         # show up in the manual list. The cache has its own cap (MAX_SEEN).
@@ -277,6 +278,26 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             if info is not None and device_id not in found:
                 found[device_id] = info
         return found
+
+    @callback
+    def _async_abort_discovery_of(self, device_id: str) -> None:
+        """Abort the pending discovery flows of a PC that cleared its info (#19).
+
+        HA's MQTT discovery starts a flow for the empty payload too, so this flow is
+        the one place that sees it for a PC without an entry. A PC with an entry
+        (also an ignored one) is left alone: its own subscription handles the cleared
+        info with the "PC removed" repair, and it has no discovery flow to clean up.
+        """
+        hass = self.hass
+        if hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id):
+            return
+        for flow in hass.config_entries.flow.async_progress_by_handler(
+            DOMAIN,
+            include_uninitialized=True,
+            match_context={"source": SOURCE_MQTT, "unique_id": device_id},
+        ):
+            if flow["flow_id"] != self.flow_id:
+                hass.config_entries.flow.async_abort(flow["flow_id"])
 
     def _abort_if_unsupported(self, info: AppInfo) -> ConfigFlowResult | None:
         if info.protocol_supported:
