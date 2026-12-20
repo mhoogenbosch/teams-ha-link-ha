@@ -420,6 +420,96 @@ async def test_removing_a_pc_forgets_its_info(
     assert DEVICE_ID not in async_seen_infos(hass)
 
 
+def _discovery_flows(hass: HomeAssistant) -> list[str | None]:
+    return [
+        flow["context"].get("unique_id")
+        for flow in hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+        if flow["context"].get("source") == SOURCE_MQTT
+    ]
+
+
+async def _discover(hass: HomeAssistant, payload: str, topic: str = INFO_TOPIC) -> dict:
+    return await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(payload, topic)
+    )
+
+
+async def test_cleared_info_aborts_the_pending_discovery(hass: HomeAssistant) -> None:
+    """#19: Remove app data on the PC must not leave a PC under Discovered."""
+    result = await _discover(hass, info_payload())
+    assert result["step_id"] == "discovery_confirm"
+    assert _discovery_flows(hass) == [DEVICE_ID]
+
+    result = await _discover(hass, "")
+    assert result["type"] is FlowResultType.ABORT
+    assert _discovery_flows(hass) == []
+    assert DEVICE_ID not in async_seen_infos(hass)
+
+    # The PC sends its info again: it is offered again as usual.
+    result = await _discover(hass, info_payload())
+    assert result["step_id"] == "discovery_confirm"
+    assert _discovery_flows(hass) == [DEVICE_ID]
+    assert DEVICE_ID in async_seen_infos(hass)
+
+
+async def test_cleared_info_leaves_other_discoveries(hass: HomeAssistant) -> None:
+    await _discover(hass, info_payload())
+    await _discover(
+        hass, info_payload(device_id="other_pc"), "teamshalink/other_pc/info"
+    )
+    await _discover(hass, "")
+    assert _discovery_flows(hass) == ["other_pc"]
+    assert "other_pc" in async_seen_infos(hass)
+
+
+async def test_offline_is_not_a_cleared_info(hass: HomeAssistant) -> None:
+    await _discover(hass, info_payload())
+    result = await _discover(hass, "offline")
+    assert result["reason"] == "invalid_discovery_info"
+    assert _discovery_flows(hass) == [DEVICE_ID]
+
+
+async def test_cleared_info_with_an_entry_leaves_flows_alone(
+    hass: HomeAssistant, pc_entry: MockConfigEntry
+) -> None:
+    """A PC with an entry gets the "PC removed" repair; discovery is not touched."""
+    # A discovery flow that was opened before the entry existed stays as it is.
+    await _discover(hass, info_payload())
+    pc_entry.add_to_hass(hass)
+    result = await _discover(hass, "")
+    assert result["type"] is FlowResultType.ABORT
+    assert _discovery_flows(hass) == [DEVICE_ID]
+
+
+async def test_cleared_info_with_an_ignored_entry(hass: HomeAssistant) -> None:
+    MockConfigEntry(domain=DOMAIN, unique_id=DEVICE_ID, source="ignore").add_to_hass(
+        hass
+    )
+    result = await _discover(hass, info_payload())
+    assert result["reason"] == "already_configured"
+    result = await _discover(hass, "")
+    assert result["type"] is FlowResultType.ABORT
+    assert _discovery_flows(hass) == []
+
+
+async def test_cleared_info_frees_a_place_under_the_flow_limit(
+    hass: HomeAssistant,
+) -> None:
+    for index in range(MAX_DISCOVERY_FLOWS):
+        await _discover(
+            hass,
+            info_payload(device_id=f"pc_{index}"),
+            f"teamshalink/pc_{index}/info",
+        )
+    result = await _discover(hass, info_payload())
+    assert result["reason"] == "too_many_discoveries"
+
+    await _discover(hass, "", "teamshalink/pc_0/info")
+    assert len(_discovery_flows(hass)) == MAX_DISCOVERY_FLOWS - 1
+    result = await _discover(hass, info_payload())
+    assert result["step_id"] == "discovery_confirm"
+
+
 async def test_scan_collects_retained_info(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient
 ) -> None:
