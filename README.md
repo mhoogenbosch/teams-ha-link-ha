@@ -23,9 +23,9 @@ on top of that. It never replaces or copies the app's own entities.
   integration understands. When a PC removes the app (**Remove app data** clears its
   info message on MQTT and nothing new arrives within 45 seconds), a repair offers to
   remove that PC's integration entry; it asks for confirmation first and clears itself if
-  the PC comes back. A PC that was never added simply disappears from *Discovered*.
-  A PC that is merely
-  offline, or one whose info message is missing at startup, never raises it.
+  the PC comes back. A PC that is merely offline, or one whose info message is missing at
+  startup, never raises it. A PC that was never added disappears from *Discovered*, as
+  long as Home Assistant is connected to the broker when the PC clears its info.
 - **Automation triggers and conditions.** In the automation editor, pick the PC's
   companion device and choose *Meeting started*, *Meeting ended*, *Camera switched
   on/off*, *Muted* or *Unmuted*, or the matching conditions. Triggers fire only on a

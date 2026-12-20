@@ -12,5 +12,5 @@
   "issue_tracker": "https://github.com/mhoogenbosch/teams-ha-link-ha/issues",
   "mqtt": ["teamshalink/+/info"],
   "requirements": [],
-  "version": "0.1.1"
+  "version": "0.1.2"
 }
