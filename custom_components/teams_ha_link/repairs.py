@@ -128,11 +128,13 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
             if settings is None:
                 return self.async_abort(reason="pc_not_loaded")
             data = self._data()
-            request = (
-                data.migration.async_migrate()
-                if self._migrate and data is not None and data.migration is not None
-                else settings.async_request_discovery_off()
-            )
+            if self._migrate:
+                if data is None or data.migration is None:
+                    # Still setting up: never ask without the migration behind it.
+                    return self.async_abort(reason="pc_not_loaded")
+                request = data.migration.async_migrate()
+            else:
+                request = settings.async_request_discovery_off()
             self._task = self.hass.async_create_background_task(
                 request,
                 f"teams_ha_link ha_discovery off {settings.device_id}",
@@ -148,9 +150,12 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
         try:
             outcome = task.result()
         except Exception:
-            # Never leave the dialog on its spinner: an unexpected error is "no answer".
+            # Never leave the dialog on its spinner. An unexpected error during the
+            # migration says so; it continues by itself or after another click.
             _LOGGER.exception("Asking the app to turn its MQTT discovery off failed")
-            outcome = Outcome.NO_ANSWER
+            outcome = (
+                Outcome.MIGRATION_INCOMPLETE if self._migrate else Outcome.NO_ANSWER
+            )
         if outcome is Outcome.OK:
             return self.async_show_progress_done(next_step_id="done")
         self._error = outcome
@@ -160,7 +165,7 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
         assert self._task is not None
         return self.async_show_progress(
             step_id="ask",
-            progress_action="wait_for_pc",
+            progress_action="wait_for_pc_and_move" if self._migrate else "wait_for_pc",
             progress_task=self._task,
             description_placeholders=self._placeholders(),
         )

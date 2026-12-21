@@ -30,15 +30,23 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   on the entities and all your settings stay. The companion device becomes the PC's only
   device and takes over area, name and labels of the MQTT device. Automations with a
   device trigger, condition or action on the old MQTT device must be pointed at the new
-  device; the repair lists them. An interrupted migration finishes on the next start.
-  Removing a migrated PC asks the app to turn MQTT discovery back on. Note: an
-  unreadable value is `unknown` here, where the app's MQTT binary sensors kept their
-  previous state.
+  device; the repair lists them. An interrupted migration (a restart, a late answer of
+  the app, an error) continues by itself, and a PC whose app already has discovery off
+  keeps the registry ids of its earlier MQTT entities as well. Nothing is removed or
+  moved while discovery is on. Entity names you did not change follow the
+  integration's translations. Removing a migrated PC asks the app to turn MQTT
+  discovery back on; MQTT then creates new entities without the old registry ids and
+  settings. Note: an unreadable value is `unknown` here, where the app's MQTT binary
+  sensors kept their previous state.
   *NL: Eén apparaat per pc: na een klik in de melding en Toestaan op de pc verhuizen de
   entiteiten van MQTT naar deze integratie, met behoud van entity_id's, geschiedenis,
   statistiek en instellingen. Automations met een apparaat-trigger op het oude
-  MQTT-apparaat moet je omzetten; de melding noemt ze. Een onleesbare waarde is hier
-  `unknown`, waar de MQTT-binary sensors van de app hun vorige stand hielden.*
+  MQTT-apparaat moet je omzetten; de melding noemt ze. Een onderbroken migratie gaat
+  vanzelf verder. Namen die je niet zelf hebt aangepast volgen de vertaling van de
+  integratie (bijvoorbeeld Nederlands). Het verwijderen van een gemigreerde pc vraagt
+  de app om MQTT-discovery weer aan te zetten; MQTT maakt dan nieuwe entiteiten, zonder
+  de oude id's en instellingen. Een onleesbare waarde is hier `unknown`, waar de
+  MQTT-binary sensors van de app hun vorige stand hielden.*
 
 ## v0.1.2 - 2026-12-20
 

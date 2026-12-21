@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import timedelta
 import json
 from typing import Any
@@ -25,10 +27,14 @@ from custom_components.teams_ha_link.const import (
     ENTRY_TYPE_PC,
     PC_REMOVED_DELAY,
 )
-from custom_components.teams_ha_link.entities import APP_ENTITIES
+from custom_components.teams_ha_link.entities import APP_ENTITIES, AppEntity
+from custom_components.teams_ha_link.helpers import find_mqtt_device
 from custom_components.teams_ha_link.managed import Outcome
 from custom_components.teams_ha_link.migration import (
+    MOVED_RECORD_KEEP,
+    RETRY_DELAY,
     STEP_ASKING,
+    STEP_MOVED,
     STEP_WAITING,
     STORE_KEY,
     automations_using_mqtt_device,
@@ -66,8 +72,61 @@ def result(revision: int, /, **errors: str) -> str:
     return json.dumps({"revision": revision, "ok": not errors, "errors": errors})
 
 
-def add_app_entities(hass: HomeAssistant) -> dr.DeviceEntry:
-    """Register the app's device and all its entities as MQTT Discovery would."""
+def discovery_config(e: AppEntity) -> tuple[str, str]:
+    """Return the topic and payload of one of the app's MQTT Discovery configs."""
+    platform = str(e.platform)
+    config: dict[str, Any] = {
+        "name": e.key,
+        "unique_id": f"teamshalink_{DEVICE_ID}_{e.key}",
+        "default_entity_id": old_entity_id(platform, e.key),
+        "device": {
+            "identifiers": [f"teamshalink_{DEVICE_ID}"],
+            "name": TITLE,
+            "manufacturer": "Teams HA Link",
+            "model": "Windows tray app",
+        },
+    }
+    if platform in ("sensor", "binary_sensor", "switch"):
+        config["state_topic"] = f"{BASE}/{e.key}/state"
+    if platform in ("switch", "notify"):
+        config["command_topic"] = f"{BASE}/{e.key}/set"
+    if platform == "sensor":
+        for field, value in (
+            ("device_class", e.device_class),
+            ("state_class", e.state_class),
+            ("unit_of_measurement", e.unit),
+            ("options", list(e.options) if e.options else None),
+        ):
+            if value is not None:
+                config[field] = value
+    topic = f"homeassistant/{platform}/teamshalink_{DEVICE_ID}/{e.key}/config"
+    return topic, json.dumps(config)
+
+
+async def discover_app_entities(hass: HomeAssistant) -> dr.DeviceEntry:
+    """Publish the app's discovery configs: real MQTT entities and device."""
+    for e in APP_ENTITIES:
+        async_fire_mqtt_message(hass, *discovery_config(e))
+    await hass.async_block_till_done()
+    (device,) = dr.async_get(hass).async_get_devices(
+        identifiers={("mqtt", f"teamshalink_{DEVICE_ID}")}
+    )
+    assert len(migration.mqtt_entities(hass, DEVICE_ID)) == len(APP_ENTITIES)
+    return device
+
+
+def clear_app_discovery(hass: HomeAssistant) -> None:
+    """What the app does when it turns discovery off: clear its configs."""
+    for e in APP_ENTITIES:
+        async_fire_mqtt_message(hass, discovery_config(e)[0], "")
+
+
+def register_app_entities(hass: HomeAssistant) -> dr.DeviceEntry:
+    """Register the app's device and entities without loading them.
+
+    As left in the registry when the app cleared its configs while Home Assistant was
+    down, or as on disk before a crash.
+    """
     mqtt_entry = hass.config_entries.async_entries("mqtt")[0]
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=mqtt_entry.entry_id,
@@ -90,8 +149,8 @@ def add_app_entities(hass: HomeAssistant) -> dr.DeviceEntry:
     return device
 
 
-def remove_app_entities(hass: HomeAssistant) -> None:
-    """What MQTT does when the app clears its discovery configs."""
+def remove_registered_app_entities(hass: HomeAssistant) -> None:
+    """Remove what `register_app_entities` registered, as MQTT does."""
     ent_reg = er.async_get(hass)
     for entry in list(ent_reg.entities.values()):
         if entry.platform == "mqtt" and entry.unique_id.startswith(
@@ -105,6 +164,28 @@ def remove_app_entities(hass: HomeAssistant) -> None:
         dev_reg.async_remove_device(device.id)
 
 
+def registry_ids(hass: HomeAssistant) -> dict[str, str]:
+    """Return {entity_id: registry id} of the app's entities, live or deleted."""
+    ent_reg = er.async_get(hass)
+    ids = {
+        e.entity_id: e.id
+        for e in ent_reg.deleted_entities.values()
+        if e.unique_id.startswith(
+            (f"teamshalink_{DEVICE_ID}_", f"{DOMAIN}_{DEVICE_ID}_")
+        )
+    }
+    ids.update(
+        {
+            e.entity_id: e.id
+            for e in ent_reg.entities.values()
+            if e.unique_id.startswith(
+                (f"teamshalink_{DEVICE_ID}_", f"{DOMAIN}_{DEVICE_ID}_")
+            )
+        }
+    )
+    return ids
+
+
 class FakeApp:
     """Answers `settings/set` like the app, and clears its discovery like MQTT."""
 
@@ -114,8 +195,9 @@ class FakeApp:
         mqtt_mock: MqttMockHAClient,
         *,
         allow: bool = True,
-        remove: bool = True,
+        remove: Callable[[HomeAssistant], None] | None = clear_app_discovery,
         also: Any = None,
+        state_delay: float | None = None,
     ) -> None:
         self.requests: list[dict[str, Any]] = []
 
@@ -127,18 +209,24 @@ class FakeApp:
             rev = request["revision"]
             value = request["changes"]["ha_discovery"]
             steps: list[Any] = [("result", result(rev, request="pending"))]
+            later: list[Any] = []
             if allow:
-                steps += [
-                    ("result", result(rev + 1)),
-                    ("settings/state", state(rev + 1, discovery=value)),
-                ]
-                if remove and value is False:
-                    steps.append(lambda: remove_app_entities(hass))
+                steps.append(("result", result(rev + 1)))
+                # `state_delay`: the state comes after Home Assistant stopped waiting.
+                done = later if state_delay is not None else steps
+                done.append(("settings/state", state(rev + 1, discovery=value)))
+                if remove is not None and value is False:
+                    done.append(lambda: remove(hass))
                 if also is not None:
-                    steps.append(also)
+                    done.append(also)
             else:
                 steps.append(("result", result(rev, request="declined")))
-            for step in steps:
+            run(steps)
+            if later:
+                hass.loop.call_later(state_delay or 0.0, run, later)
+
+        def run(group: list[Any]) -> None:
+            for step in group:
                 if callable(step):
                     hass.loop.call_soon(step)
                 else:
@@ -228,6 +316,33 @@ def _assert_owned(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     assert companion.via_device_id is None
 
 
+def _assert_same_ids(hass: HomeAssistant, before: dict[str, str]) -> None:
+    """Every entity kept its entity_id and registry id (UUID)."""
+    ent_reg = er.async_get(hass)
+    assert len(before) == len(APP_ENTITIES)
+    for entity_id, registry_id in before.items():
+        entry = ent_reg.async_get(entity_id)
+        assert entry is not None, entity_id
+        assert entry.platform == DOMAIN, entity_id
+        assert entry.id == registry_id, entity_id
+
+
+async def _forget_moved_record(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """The `moved` record stays until the entity registry has surely been saved."""
+    assert hass_storage[STORE_KEY]["data"][DEVICE_ID]["step"] == STEP_MOVED
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=MOVED_RECORD_KEEP + 1))
+    await hass.async_block_till_done()
+    assert hass_storage[STORE_KEY]["data"] == {}
+
+
+async def _retry(hass: HomeAssistant) -> None:
+    """Let a planned retry of the migration run."""
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=RETRY_DELAY + 1))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
 # Fresh install.
 
 
@@ -259,7 +374,7 @@ async def test_fresh_pc_with_discovery_on_offers_the_migration(
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
 ) -> None:
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     app = FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock)
     assert ir.async_get(hass).async_get_issue(DOMAIN, MIGRATE) is not None
@@ -276,8 +391,9 @@ async def test_migration_keeps_everything(
     mqtt_mock: MqttMockHAClient,
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
 ) -> None:
-    mqtt_device = add_app_entities(hass)
+    mqtt_device = await discover_app_entities(hass)
     ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
     office = ar.async_get(hass).async_create("Kantoor")
@@ -356,6 +472,13 @@ async def test_migration_keeps_everything(
     assert hass.states.get(presence).state == "busy"
     assert hass.states.get(minutes).attributes["unit_of_measurement"] == "min"
     assert ir.async_get(hass).async_get_issue(DOMAIN, MIGRATE) is None
+    # MQTT itself removed its entities: nothing was removed here, nothing re-published.
+    assert not [
+        c
+        for c in mqtt_mock.async_publish.call_args_list
+        if c.args[0].startswith("homeassistant/")
+    ]
+    await _forget_moved_record(hass, hass_storage)
 
 
 async def test_fallback_without_a_deleted_entry(
@@ -365,7 +488,7 @@ async def test_fallback_without_a_deleted_entry(
     pc_entry: MockConfigEntry,
 ) -> None:
     """An entity whose deleted entry is gone is created anew with its old entity_id."""
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     ent_reg = er.async_get(hass)
     presence = old_entity_id("sensor", "presence")
     old_id = ent_reg.async_get(presence).id
@@ -389,14 +512,16 @@ async def test_waits_for_the_old_states_to_go(
     pc_entry: MockConfigEntry,
 ) -> None:
     """MQTT removes the state of an entity a moment after its registry entry."""
-    add_app_entities(hass)
+    register_app_entities(hass)
     presence = old_entity_id("sensor", "presence")
     hass.states.async_set(presence, "busy")
 
     def state_goes_later() -> None:
         hass.loop.call_later(0.2, hass.states.async_remove, presence)
 
-    FakeApp(hass, mqtt_mock, also=state_goes_later)
+    FakeApp(
+        hass, mqtt_mock, remove=remove_registered_app_entities, also=state_goes_later
+    )
     await _setup(hass, pc_entry, aioclient_mock)
     assert await _migrate(hass, pc_entry) is Outcome.OK
     _assert_owned(hass, pc_entry)
@@ -408,12 +533,14 @@ async def test_leftovers_are_removed_after_the_timeout(
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
 ) -> None:
-    """If MQTT does not remove an entity in time, the migration removes it."""
-    add_app_entities(hass)
-    FakeApp(hass, mqtt_mock, remove=False)
+    """If MQTT does not remove its (loaded) entities in time, the migration does."""
+    await discover_app_entities(hass)
+    before = registry_ids(hass)
+    FakeApp(hass, mqtt_mock, remove=None)
     await _setup(hass, pc_entry, aioclient_mock)
     assert await _migrate(hass, pc_entry) is Outcome.OK
     _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
 
 
 @pytest.mark.parametrize(
@@ -432,15 +559,21 @@ async def test_refused_or_offline_changes_nothing(
     app: dict[str, Any] | None,
     expected: Outcome,
 ) -> None:
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     if app is not None:
         FakeApp(hass, mqtt_mock, **app)
     await _setup(hass, pc_entry, aioclient_mock)
     assert await _migrate(hass, pc_entry) is expected
     assert CONF_OWNS_ENTITIES not in pc_entry.data
     assert len(migration.mqtt_entities(hass, DEVICE_ID)) == len(APP_ENTITIES)
-    assert pc_entry.runtime_data.migration.record is None
+    # The record stays until the settings state decides (a late answer, B1).
+    assert pc_entry.runtime_data.migration.record["step"] == STEP_ASKING
     assert ir.async_get(hass).async_get_issue(DOMAIN, MIGRATE) is not None
+    # The app's next state still shows discovery on: back to legacy.
+    async_fire_mqtt_message(hass, f"{BASE}/settings/state", state(7))
+    await hass.async_block_till_done()
+    assert pc_entry.runtime_data.migration.record is None
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
 
 
 async def test_app_without_settings_state(
@@ -450,11 +583,12 @@ async def test_app_without_settings_state(
     pc_entry: MockConfigEntry,
 ) -> None:
     """Offline (or never published its settings): nothing is asked."""
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     app = FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock, settings=None)
     assert await _migrate(hass, pc_entry) is Outcome.NO_STATE
     assert app.requests == []
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
     assert pc_entry.runtime_data.migration.record is None
 
 
@@ -474,7 +608,7 @@ async def test_no_migration_for_this_app(
     pc_entry: MockConfigEntry,
     features: list[str],
 ) -> None:
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     app = FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock, features=features)
     assert ir.async_get(hass).async_get_issue(DOMAIN, MIGRATE) is None
@@ -485,7 +619,9 @@ async def test_no_migration_for_this_app(
 # Interrupted migrations.
 
 
-def _stored(hass_storage: dict[str, Any], step: str) -> None:
+def _stored(
+    hass_storage: dict[str, Any], step: str, device: dict[str, Any] | None = None
+) -> None:
     hass_storage[STORE_KEY] = {
         "version": 1,
         "minor_version": 1,
@@ -496,7 +632,8 @@ def _stored(hass_storage: dict[str, Any], step: str) -> None:
                 "entities": {
                     e.key: old_entity_id(str(e.platform), e.key) for e in APP_ENTITIES
                 },
-                "device": {"area_id": None, "name_by_user": "Werklaptop", "labels": []},
+                "device": device
+                or {"area_id": None, "name_by_user": "Werklaptop", "labels": []},
             }
         },
     }
@@ -510,8 +647,10 @@ async def test_restart_while_waiting_for_removal_finishes(
     hass_storage: dict[str, Any],
 ) -> None:
     """Interrupted after MQTT removed the entities and one was moved already."""
-    add_app_entities(hass)
-    remove_app_entities(hass)
+    await discover_app_entities(hass)
+    before = registry_ids(hass)
+    clear_app_discovery(hass)
+    await hass.async_block_till_done()
     pc_entry.add_to_hass(hass)
     # One entity moved before the restart, exactly as the migration does it.
     ent_reg = er.async_get(hass)
@@ -525,15 +664,19 @@ async def test_restart_while_waiting_for_removal_finishes(
         new_unique_id=f"teams_ha_link_{DEVICE_ID}_presence",
     )
     _stored(hass_storage, STEP_WAITING)
-    FakeApp(hass, mqtt_mock)
-    aioclient_mock.get(RELEASES_URL, json=[release("v0.1.0")])
-    assert await hass.config_entries.async_setup(pc_entry.entry_id)
-    await hass.async_block_till_done()
-    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=FEATURES))
+    app = FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=None)
+    # Unknown is not "off": nothing moves before the app's retained state is seen.
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
+    async_fire_mqtt_message(
+        hass, f"{BASE}/settings/state", state(5, discovery=False), retain=True
+    )
     await hass.async_block_till_done()
     _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
     assert _companion(hass).name_by_user == "Werklaptop"
-    assert hass_storage[STORE_KEY]["data"] == {}
+    assert app.requests == []
+    await _forget_moved_record(hass, hass_storage)
 
 
 @pytest.mark.parametrize(("discovery", "owned"), [(False, True), (True, False)])
@@ -547,9 +690,10 @@ async def test_restart_while_asking(
     owned: bool,
 ) -> None:
     """The state after the restart says whether the user allowed it."""
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     if not discovery:
-        remove_app_entities(hass)
+        clear_app_discovery(hass)
+        await hass.async_block_till_done()
     _stored(hass_storage, STEP_ASKING)
     app = FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock, settings=state(5, discovery=discovery))
@@ -558,11 +702,359 @@ async def test_restart_while_asking(
     assert bool(entry.data.get(CONF_OWNS_ENTITIES)) is owned
     if owned:
         _assert_owned(hass, pc_entry)
+        await _forget_moved_record(hass, hass_storage)
     else:
         assert len(migration.mqtt_entities(hass, DEVICE_ID)) == len(APP_ENTITIES)
-    assert hass_storage[STORE_KEY]["data"] == {}
+        assert hass_storage[STORE_KEY]["data"] == {}
     # Never asked again by itself.
     assert app.requests == []
+
+
+# B1: a PC whose MQTT entities are already gone keeps their registry ids and settings.
+
+
+@pytest.mark.parametrize("left", ["deleted", "stale"])
+async def test_discovery_already_off_in_the_app(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    left: str,
+) -> None:
+    """Discovery turned off in the app's window, without the repair.
+
+    `deleted`: MQTT removed the entities while Home Assistant ran. `stale`: the app
+    cleared its configs while Home Assistant was down, so MQTT never removed them.
+    """
+    if left == "deleted":
+        await discover_app_entities(hass)
+        presence = old_entity_id("sensor", "presence")
+        er.async_get(hass).async_update_entity(presence, name="Teams-status")
+        clear_app_discovery(hass)
+        await hass.async_block_till_done()
+        assert not migration.mqtt_entities(hass, DEVICE_ID)
+    else:
+        register_app_entities(hass)
+        presence = old_entity_id("sensor", "presence")
+        er.async_get(hass).async_update_entity(presence, name="Teams-status")
+    before = registry_ids(hass)
+    app = FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(discovery=False))
+    # `stale`: removed here after the removal timeout.
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+    assert er.async_get(hass).async_get(presence).name == "Teams-status"
+    assert app.requests == []
+    await _forget_moved_record(hass, hass_storage)
+
+
+@pytest.mark.parametrize("outcome", [Outcome.NOT_APPLIED, Outcome.NO_ANSWER])
+async def test_late_answer_still_keeps_the_ids(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    outcome: Outcome,
+) -> None:
+    """The app turned discovery off after Home Assistant stopped waiting."""
+    mqtt_device = await discover_app_entities(hass)
+    dr.async_get(hass).async_update_device(mqtt_device.id, name_by_user="Werklaptop")
+    before = registry_ids(hass)
+    if outcome is Outcome.NOT_APPLIED:
+        FakeApp(hass, mqtt_mock, state_delay=1.0)
+    await _setup(hass, pc_entry, aioclient_mock)
+    assert await _migrate(hass, pc_entry) is outcome
+    assert pc_entry.runtime_data.migration.record["step"] == STEP_ASKING
+    if outcome is Outcome.NO_ANSWER:
+        # Allowed on the PC, but the answer got lost: the state still says so.
+        async_fire_mqtt_message(
+            hass, f"{BASE}/settings/state", state(9, discovery=False)
+        )
+        clear_app_discovery(hass)
+    else:
+        await asyncio.sleep(1.2)
+    await hass.async_block_till_done()
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+    # The device was recorded before the question.
+    assert _companion(hass).name_by_user == "Werklaptop"
+    await _forget_moved_record(hass, hass_storage)
+
+
+async def test_allowed_after_a_restart_while_asking(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+) -> None:
+    """The record went at the restart (discovery on), then Allow came after all."""
+    await discover_app_entities(hass)
+    before = registry_ids(hass)
+    _stored(hass_storage, STEP_ASKING)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(5))
+    assert hass_storage[STORE_KEY]["data"] == {}
+    async_fire_mqtt_message(hass, f"{BASE}/settings/state", state(6, discovery=False))
+    clear_app_discovery(hass)
+    await hass.async_block_till_done()
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+
+
+@pytest.mark.parametrize("registry_on_disk", ["deleted", "stale"])
+async def test_crash_right_after_the_move(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    registry_on_disk: str,
+) -> None:
+    """The Store says `moved`, but neither the registry nor the entry were saved.
+
+    The entity registry saves 10 s after a change, the config entries 1 s after:
+    on disk the entities are still removed MQTT entries (`deleted`), or still MQTT
+    entries (`stale`, the removal was not saved either).
+    """
+    register_app_entities(hass)
+    before = registry_ids(hass)
+    if registry_on_disk == "deleted":
+        remove_registered_app_entities(hass)
+    _stored(hass_storage, STEP_MOVED)
+    app = FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(discovery=False))
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+    assert _companion(hass).name_by_user == "Werklaptop"
+    assert app.requests == []
+    await _forget_moved_record(hass, hass_storage)
+
+
+# B2: a second click continues the record, it never starts a new one.
+
+
+class _MoveFails:
+    """Make the platform move fail once, at the 12th entity."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.original = er.EntityRegistry.async_update_entity_platform
+
+    def __call__(self, ent_reg: er.EntityRegistry, *args: Any, **kwargs: Any) -> Any:
+        self.calls += 1
+        if self.calls == 12:
+            raise RuntimeError("boom")
+        return self.original(ent_reg, *args, **kwargs)
+
+
+@pytest.mark.parametrize("then", ["click_again", "retry_by_itself"])
+async def test_error_during_the_move_keeps_every_id(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    then: str,
+) -> None:
+    mqtt_device = await discover_app_entities(hass)
+    office = ar.async_get(hass).async_create("Kantoor")
+    dr.async_get(hass).async_update_device(
+        mqtt_device.id, area_id=office.id, name_by_user="Werklaptop"
+    )
+    before = registry_ids(hass)
+    app = FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock)
+    with patch.object(er.EntityRegistry, "async_update_entity_platform", _MoveFails()):
+        assert await _migrate(hass, pc_entry) is Outcome.MIGRATION_INCOMPLETE
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
+    assert pc_entry.runtime_data.migration.record["step"] == STEP_WAITING
+    # The MQTT device is gone by now; the record still has its settings.
+    assert find_mqtt_device(hass, DEVICE_ID) is None
+    if then == "click_again":
+        assert await _migrate(hass, pc_entry) is Outcome.OK
+    else:
+        await _retry(hass)
+    await hass.async_block_till_done()
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+    assert _companion(hass).name_by_user == "Werklaptop"
+    assert _companion(hass).area_id == office.id
+    # Discovery was already off: the second click asked nothing.
+    assert len(app.requests) == 1
+
+
+# M1/M2: never a new entity_id, never removing live MQTT entities.
+
+
+async def test_a_state_that_stays_stops_the_move(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Moving with a state on the old entity_id would give it a new one (`_2`)."""
+    register_app_entities(hass)
+    before = registry_ids(hass)
+    presence = old_entity_id("sensor", "presence")
+    hass.states.async_set(presence, "busy")
+    FakeApp(hass, mqtt_mock, remove=remove_registered_app_entities)
+    await _setup(hass, pc_entry, aioclient_mock)
+    with patch.object(migration, "STATES_TIMEOUT", 0.2):
+        assert await _migrate(hass, pc_entry) is Outcome.MIGRATION_INCOMPLETE
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
+    assert pc_entry.runtime_data.migration.record["step"] == STEP_WAITING
+    # Nothing moved.
+    assert not _pc_entities(hass, pc_entry)
+    hass.states.async_remove(presence)
+    await _retry(hass)
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+
+
+def _discovery_on_again(hass: HomeAssistant, *, rediscover: bool) -> None:
+    async_fire_mqtt_message(hass, f"{BASE}/settings/state", state(9))
+    if rediscover:
+        for e in APP_ENTITIES:
+            async_fire_mqtt_message(hass, *discovery_config(e))
+
+
+@pytest.mark.parametrize("rediscover", [False, True])
+async def test_discovery_back_on_before_the_move(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    rediscover: bool,
+) -> None:
+    """Turned back on in the app while the migration waits: MQTT keeps its entities.
+
+    Without rediscover the app has not cleared its configs yet: removing the loaded
+    MQTT entities after the removal timeout would also clear them. With rediscover
+    MQTT restored its deleted entries after it removed them: moving now would give
+    the moved entities `_2`.
+    """
+    await discover_app_entities(hass)
+    before = registry_ids(hass)
+    original = migration.PcMigration._async_wait_for_states_gone
+
+    async def back_on_while_waiting(self: Any, record: dict[str, Any]) -> bool:
+        _discovery_on_again(hass, rediscover=True)
+        await hass.async_block_till_done()
+        return await original(self, record)
+
+    if rediscover:
+        FakeApp(hass, mqtt_mock)
+        waiting = patch.object(
+            migration.PcMigration,
+            "_async_wait_for_states_gone",
+            back_on_while_waiting,
+        )
+    else:
+        FakeApp(
+            hass,
+            mqtt_mock,
+            remove=None,
+            # While the migration waits for MQTT to remove its entities.
+            also=lambda: hass.loop.call_later(
+                0.2, lambda: _discovery_on_again(hass, rediscover=False)
+            ),
+        )
+        waiting = patch.object(migration, "STATES_POLL", 0.01)
+    await _setup(hass, pc_entry, aioclient_mock)
+    with waiting:
+        assert await _migrate(hass, pc_entry) is Outcome.MIGRATION_INCOMPLETE
+    await hass.async_block_till_done()
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
+    assert pc_entry.runtime_data.migration.record["step"] == STEP_WAITING
+    assert not _pc_entities(hass, pc_entry)
+    # MQTT's entities are there with their own ids, and nothing cleared their configs.
+    ent_reg = er.async_get(hass)
+    for entity_id, registry_id in before.items():
+        entry = ent_reg.async_get(entity_id)
+        assert entry is not None, entity_id
+        assert (entry.platform, entry.id) == ("mqtt", registry_id)
+    assert not [
+        c
+        for c in mqtt_mock.async_publish.call_args_list
+        if c.args[0].startswith("homeassistant/")
+    ]
+    # A retry while discovery is on changes nothing.
+    await _retry(hass)
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
+    # Turned off again in the app: the migration finishes, with the same ids.
+    async_fire_mqtt_message(hass, f"{BASE}/settings/state", state(10, discovery=False))
+    clear_app_discovery(hass)
+    await hass.async_block_till_done()
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+
+
+# The device.
+
+
+async def test_device_settings_that_are_gone_are_skipped(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A removed area or label does not cost the name or the other labels."""
+    register_app_entities(hass)
+    remove_registered_app_entities(hass)
+    work = lr.async_get(hass).async_create("Werk")
+    _stored(
+        hass_storage,
+        STEP_WAITING,
+        {
+            "area_id": "removed_area",
+            "name_by_user": "Werklaptop",
+            "labels": [work.label_id, "removed_label"],
+        },
+    )
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(discovery=False))
+    _assert_owned(hass, pc_entry)
+    companion = _companion(hass)
+    assert companion.name_by_user == "Werklaptop"
+    assert companion.labels == {work.label_id}
+    assert companion.area_id is None
+    assert "remove_config_entry_id" not in caplog.text
+
+
+async def test_a_disabled_pc_stays_disabled(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    mqtt_device = await discover_app_entities(hass)
+    camera = old_entity_id("binary_sensor", "camera_in_use")
+    er.async_get(hass).async_update_entity(
+        camera, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    dr.async_get(hass).async_update_device(
+        mqtt_device.id, disabled_by=dr.DeviceEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock)
+    assert await _migrate(hass, pc_entry) is Outcome.OK
+    _assert_owned(hass, pc_entry)
+    assert _companion(hass).disabled_by is dr.DeviceEntryDisabler.USER
+    ent_reg = er.async_get(hass)
+    for entry in _pc_entities(hass, pc_entry):
+        expected = (
+            er.RegistryEntryDisabler.USER
+            if entry.entity_id == camera
+            else er.RegistryEntryDisabler.DEVICE
+        )
+        assert ent_reg.async_get(entry.entity_id).disabled_by is expected
 
 
 # Removal.
@@ -573,12 +1065,15 @@ async def test_removing_a_migrated_pc_asks_for_discovery_again(
     mqtt_mock: MqttMockHAClient,
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
 ) -> None:
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     app = FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock)
     assert await _migrate(hass, pc_entry) is Outcome.OK
     assert await hass.config_entries.async_remove(pc_entry.entry_id)
+    # The `moved` record goes with the entry.
+    assert hass_storage[STORE_KEY]["data"] == {}
     # The short-lived client gets the retained state, then asks.
     async_fire_mqtt_message(
         hass, f"{BASE}/settings/state", state(5, discovery=False), retain=True
@@ -594,7 +1089,7 @@ async def test_removing_a_legacy_pc_asks_nothing(
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
 ) -> None:
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     app = FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock)
     assert await hass.config_entries.async_remove(pc_entry.entry_id)
@@ -609,7 +1104,7 @@ async def test_app_data_removed_on_a_migrated_pc(
     pc_entry: MockConfigEntry,
 ) -> None:
     """Remove app data clears the info: the existing "PC removed" repair follows."""
-    add_app_entities(hass)
+    await discover_app_entities(hass)
     FakeApp(hass, mqtt_mock)
     await _setup(hass, pc_entry, aioclient_mock)
     assert await _migrate(hass, pc_entry) is Outcome.OK
@@ -634,7 +1129,7 @@ async def test_automations_on_the_mqtt_device_are_listed(
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
 ) -> None:
-    device = add_app_entities(hass)
+    device = await discover_app_entities(hass)
     assert await async_setup_component(
         hass,
         "automation",

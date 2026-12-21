@@ -544,7 +544,7 @@ async def test_fix_flow_asks_only_after_submit(
     resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
     step = await resp.json()
     assert step["type"] == "progress"
-    assert step["progress_action"] == "wait_for_pc"
+    assert step["progress_action"] == "wait_for_pc_and_move"
     assert step["description_placeholders"] == {"title": TITLE, "automations": "-"}
     await _wait_for(hass, settings)
     resp = await client.get(f"/api/repairs/issues/fix/{flow_id}")
@@ -748,7 +748,31 @@ async def test_fix_flow_survives_an_unexpected_error(
     resp = await client.get(f"/api/repairs/issues/fix/{flow_id}")
     step = await resp.json()
     assert step["type"] == "form"
-    assert step["errors"] == {"base": "no_answer"}
+    # Honest: not "no answer" from the app, but an unfinished migration.
+    assert step["errors"] == {"base": "migration_incomplete"}
+
+
+@pytest.mark.usefixtures("offered")
+async def test_fix_flow_never_asks_without_the_migration(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """While the entry is still setting up, "Migrate now" must not just turn it off."""
+    assert await async_setup_component(hass, "repairs", {})
+    app = FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    client = await hass_client()
+    step = await _start_fix(client, MIGRATE)
+    pc_entry.runtime_data.migration = None
+    resp = await client.post(f"/api/repairs/issues/fix/{step['flow_id']}", json={})
+    step = await resp.json()
+    assert step["type"] == "abort"
+    assert step["reason"] == "pc_not_loaded"
+    await hass.async_block_till_done()
+    assert app.requests == []
 
 
 @pytest.mark.usefixtures("offered")

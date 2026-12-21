@@ -47,7 +47,14 @@ from .issues import (
     info_shows_pc_is_back,
 )
 from .managed import ManagedSettings, async_ask_discovery_on
-from .migration import PcMigration, async_get_migration_store
+from .migration import (
+    STEP_MOVED,
+    MigrationStore,
+    PcMigration,
+    async_get_migration_store,
+    async_schedule_moved_record_cleanup,
+    record_step,
+)
 from .models import AppInfo, parse_info
 from .seen import async_remember_info
 
@@ -115,6 +122,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     device_id: str = entry.data[CONF_DEVICE_ID]
     releases = await async_get_release_coordinator(hass)
+    store, moved = await _async_migration_store(hass, entry, device_id)
     owns_entities = bool(entry.data.get(CONF_OWNS_ENTITIES, False))
     data = PcData(
         device_id=device_id,
@@ -174,7 +182,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     entry.async_on_unload(data.async_add_listener(update_issues))
 
-    await _async_setup_settings(hass, entry, data)
+    await _async_setup_settings(hass, entry, data, store, moved=moved)
 
     if owns_entities:
         entry.async_on_unload(_async_log_unknown_features(data))
@@ -220,14 +228,45 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     return True
 
 
+async def _async_migration_store(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, device_id: str
+) -> tuple[MigrationStore, bool]:
+    """Return the migration store, and whether this PC has a `moved` record.
+
+    A `moved` record: the migration moved the entities just before, or right before a
+    crash, when the entry data may not have been saved yet. See migration.py.
+    """
+    store = await async_get_migration_store(hass)
+    moved = record_step(store.get(device_id)) == STEP_MOVED
+    if moved and not entry.data.get(CONF_OWNS_ENTITIES):
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_OWNS_ENTITIES: True}
+        )
+    return store, moved
+
+
 async def _async_setup_settings(
-    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData
+    hass: HomeAssistant,
+    entry: TeamsHaLinkConfigEntry,
+    data: PcData,
+    store: MigrationStore,
+    *,
+    moved: bool,
 ) -> None:
-    """Listen to the app's managed settings and keep their repairs up to date (#23)."""
+    """Listen to the app's managed settings and keep their repairs up to date (#23).
+
+    Called before the platforms are set up.
+    """
     settings = data.settings = ManagedSettings(hass, data.device_id)
-    migration = data.migration = PcMigration(
-        hass, entry, data, await async_get_migration_store(hass)
-    )
+    migration = data.migration = PcMigration(hass, entry, data, store)
+    entry.async_on_unload(migration.async_cancel)
+    if moved:
+        # Before the platforms add the entities: repeat the move if the entity registry
+        # on disk did not have it yet, then forget the record once that is saved.
+        migration.async_complete_moved()
+        entry.async_on_unload(
+            async_schedule_moved_record_cleanup(hass, store, data.device_id)
+        )
 
     @callback
     def update_settings_issues() -> None:
@@ -325,6 +364,10 @@ async def async_remove_entry(
         async_remember_info(hass, entry.data[CONF_DEVICE_ID], None)
         async_delete_pc_removed_issue(hass, entry.data[CONF_DEVICE_ID])
         async_delete_settings_issues(hass, entry.data[CONF_DEVICE_ID])
+        # An unfinished migration of this PC is forgotten with the entry.
+        await (await async_get_migration_store(hass)).async_set(
+            entry.data[CONF_DEVICE_ID], None
+        )
         if entry.data.get(CONF_OWNS_ENTITIES):
             # Choice 4 of #23: ask the app to publish its MQTT discovery again, so the
             # PC does not end up without entities. The user allows it on the PC; if
