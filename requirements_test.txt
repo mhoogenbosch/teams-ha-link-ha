@@ -1,1 +1,5 @@
 pytest-homeassistant-custom-component==0.13.375
+# habluetooth 10.0.0 (20-12-2026) no longer has `habluetooth.util.recover_adapter`, which the
+# HA test harness of pytest-homeassistant-custom-component 0.13.375 (HA 2026.10.4) patches:
+# every test then fails at setup. Remove this pin once a newer phcc copes with habluetooth 10.
+habluetooth<10
