@@ -492,11 +492,15 @@ async def test_migration_keeps_everything(
     # MQTT itself removed its entities: nothing was removed here, nothing re-published.
     # Since Home Assistant 2026.12 MQTT clears the discovery topic of a disabled entity
     # it removes (the camera here) with an empty retained payload; the app had already
-    # cleared it. A config is never published.
+    # cleared it. Nothing else is published there.
+    camera_topic = (
+        f"homeassistant/binary_sensor/teamshalink_{DEVICE_ID}/camera_in_use/config"
+    )
     assert not [
         c
         for c in mqtt_mock.async_publish.call_args_list
-        if c.args[0].startswith("homeassistant/") and c.args[1]
+        if c.args[0].startswith("homeassistant/")
+        and (c.args[0] != camera_topic or c.args[1])
     ]
     await _forget_moved_record(hass, hass_storage)
 
@@ -1072,6 +1076,39 @@ async def test_removing_the_entry_while_waiting_for_mqtt(
     # A stopped migration does not start again.
     await pc_migration.async_resume()
     _assert_stopped(hass, pc_entry, hass_storage, caplog)
+
+
+async def test_removing_the_entry_while_waiting_for_mqtt_removes_nothing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Removed while waiting for MQTT: its stale state never removes MQTT entities.
+
+    The stopped migration no longer follows the settings state, so discovery may be
+    back on by now; removing would make MQTT clear a fresh discovery config.
+    """
+    register_app_entities(hass)
+
+    def remove_entry_soon() -> None:
+        hass.loop.call_later(
+            0.1,
+            lambda: hass.async_create_task(
+                hass.config_entries.async_remove(pc_entry.entry_id)
+            ),
+        )
+
+    FakeApp(hass, mqtt_mock, remove=None, also=remove_entry_soon)
+    await _setup(hass, pc_entry, aioclient_mock)
+    pc_migration = pc_entry.runtime_data.migration
+    assert await pc_migration.async_migrate() is Outcome.MIGRATION_INCOMPLETE
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _assert_stopped(hass, pc_entry, hass_storage, caplog)
+    assert len(migration.mqtt_entities(hass, DEVICE_ID)) == len(APP_ENTITIES)
+    assert "removing them here" not in caplog.text
 
 
 async def test_moved_record_is_saved_even_if_cancelled(
