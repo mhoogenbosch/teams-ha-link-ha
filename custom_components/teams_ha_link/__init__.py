@@ -3,6 +3,10 @@
 Adds to the app's plain MQTT Discovery entities; it never duplicates them. It only listens
 to the retained `teamshalink/<device_id>/info` topic through Home Assistant's own MQTT
 integration: no tokens, and no connections to the PCs.
+
+A PC whose entities this integration owns (#23, `CONF_OWNS_ENTITIES` in the entry data,
+set by the migration once the app has turned its MQTT discovery off) also gets the app's
+entities from this integration itself, fed by the same MQTT topics.
 """
 
 from __future__ import annotations
@@ -22,11 +26,13 @@ from .const import (
     COMPANION_MODEL,
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
+    CONF_OWNS_ENTITIES,
     DOMAIN,
     ENTRY_TYPE_PERSON,
     MANUFACTURER,
     TOPIC_BASE,
 )
+from .entities import APP_PLATFORMS, unknown_features
 from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import (
@@ -53,6 +59,9 @@ class PcData:
     device_id: str
     releases: ReleaseCoordinator
     info: AppInfo | None = None
+    # This integration creates the app's entities itself (#23).
+    owns_entities: bool = False
+    platforms: list[Platform] = field(default_factory=list)
     _listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @callback
@@ -97,7 +106,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     device_id: str = entry.data[CONF_DEVICE_ID]
     releases = await async_get_release_coordinator(hass)
-    data = PcData(device_id=device_id, releases=releases)
+    owns_entities = bool(entry.data.get(CONF_OWNS_ENTITIES, False))
+    data = PcData(
+        device_id=device_id,
+        releases=releases,
+        owns_entities=owns_entities,
+        platforms=[*PC_PLATFORMS, *(APP_PLATFORMS if owns_entities else ())],
+    )
     entry.runtime_data = data
 
     # Our own companion device, linked to the device MQTT Discovery created (a device
@@ -145,6 +160,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
         async_update_issues(hass, device_id, entry.title, data.info, releases.data)
 
     entry.async_on_unload(data.async_add_listener(update_issues))
+
+    if owns_entities:
+        entry.async_on_unload(_async_log_unknown_features(data))
     entry.async_on_unload(releases.async_add_listener(update_issues))
 
     removed_issue = PcRemovedIssueTimer(hass, entry)
@@ -183,8 +201,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
         )
     )
 
-    await hass.config_entries.async_forward_entry_setups(entry, PC_PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, data.platforms)
     return True
+
+
+@callback
+def _async_log_unknown_features(data: PcData) -> Callable[[], None]:
+    """Log, once per key, the entities of a newer app that this version skips."""
+    logged: set[str] = set()
+
+    @callback
+    def log_unknown() -> None:
+        if data.info is None:
+            return
+        for key in unknown_features(data.info.features):
+            if key not in logged:
+                logged.add(key)
+                _LOGGER.info(
+                    "The app on %s lists the unknown entity %s; skipped (update this "
+                    "integration to get it)",
+                    data.device_id,
+                    key,
+                )
+
+    return data.async_add_listener(log_unknown)
 
 
 @callback
@@ -222,7 +262,8 @@ async def async_unload_entry(
     """Unload a config entry."""
     if is_person_entry(entry):
         return await hass.config_entries.async_unload_platforms(entry, PERSON_PLATFORMS)
-    unloaded = await hass.config_entries.async_unload_platforms(entry, PC_PLATFORMS)
+    platforms = entry.runtime_data.platforms if entry.runtime_data else PC_PLATFORMS
+    unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
     if unloaded:
         async_delete_issues(hass, entry.data[CONF_DEVICE_ID])
     return unloaded

@@ -28,6 +28,9 @@ CONF_DEVICE_ID: Final = "device_id"
 CONF_ENTRY_TYPE: Final = "entry_type"
 CONF_PERSON: Final = "person"
 CONF_DEVICES: Final = "devices"
+# Set by the migration (#23) once the app's MQTT discovery is off: from then on this
+# integration creates the PC's entities itself.
+CONF_OWNS_ENTITIES: Final = "owns_entities"
 ENTRY_TYPE_PC: Final = "pc"
 ENTRY_TYPE_PERSON: Final = "person"
 

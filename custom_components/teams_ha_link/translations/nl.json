@@ -70,11 +70,104 @@
     "binary_sensor": {
       "in_meeting_on_any_device": {
         "name": "{person} in een meeting op een willekeurig apparaat"
+      },
+      "teams_running": {
+        "name": "Teams actief"
+      },
+      "in_meeting": {
+        "name": "In meeting"
+      },
+      "teams_mic_muted": {
+        "name": "Teams-microfoon gedempt"
+      },
+      "video_on": {
+        "name": "Video aan"
+      },
+      "mic_in_use": {
+        "name": "Microfoon in gebruik"
+      },
+      "camera_in_use": {
+        "name": "Camera in gebruik"
+      },
+      "session_locked": {
+        "name": "Sessie vergrendeld"
       }
     },
     "update": {
       "app": {
         "name": "App"
+      }
+    },
+    "sensor": {
+      "presence": {
+        "name": "Aanwezigheid",
+        "state": {
+          "available": "Beschikbaar",
+          "busy": "Bezet",
+          "do_not_disturb": "Niet storen",
+          "away": "Afwezig",
+          "be_right_back": "Ben zo terug",
+          "in_a_meeting": "In een meeting",
+          "in_a_call": "In gesprek",
+          "presenting": "Presenteert",
+          "offline": "Offline",
+          "unknown": "Onbekend"
+        }
+      },
+      "meeting_minutes_today": {
+        "name": "Meetingminuten vandaag"
+      },
+      "meeting_minutes_week": {
+        "name": "Meetingminuten deze week"
+      },
+      "meeting_minutes_yesterday": {
+        "name": "Meetingminuten gisteren"
+      },
+      "meeting_minutes_last_week": {
+        "name": "Meetingminuten vorige week"
+      },
+      "meeting_minutes_total": {
+        "name": "Meetingminuten totaal"
+      },
+      "meetings_today": {
+        "name": "Meetings vandaag"
+      },
+      "meetings_week": {
+        "name": "Meetings deze week"
+      },
+      "meetings_last_week": {
+        "name": "Meetings vorige week"
+      },
+      "meetings_total": {
+        "name": "Meetings totaal"
+      },
+      "current_meeting_minutes": {
+        "name": "Minuten huidige meeting"
+      },
+      "minutes_since_last_meeting": {
+        "name": "Minuten sinds laatste meeting"
+      },
+      "teams_log_health": {
+        "name": "Status Teams-log",
+        "state": {
+          "ok": "OK",
+          "stale": "Verouderd",
+          "unknown_format": "Onbekend formaat",
+          "not_found": "Niet gevonden"
+        }
+      },
+      "teams_log_last_valid": {
+        "name": "Laatste geldige regel Teams-log"
+      }
+    },
+    "switch": {
+      "system_mic_muted": {
+        "name": "Systeemmicrofoon gedempt"
+      }
+    },
+    "notify": {
+      "toast": {
+        "name": "Toastmelding"
       }
     }
   },
