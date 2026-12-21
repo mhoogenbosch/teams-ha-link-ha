@@ -216,6 +216,9 @@
   "exceptions": {
     "mqtt_not_available": {
       "message": "The MQTT integration is not available yet."
+    },
+    "empty_toast_message": {
+      "message": "The message of a toast cannot be empty."
     }
   },
   "device": {

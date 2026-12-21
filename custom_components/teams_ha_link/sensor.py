@@ -36,10 +36,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the app's sensors of one PC."""
-    data = entry.runtime_data
-    assert data is not None
     entry.async_on_unload(
-        async_setup_app_entities(data, Platform.SENSOR, async_add_entities, AppSensor)
+        async_setup_app_entities(
+            hass, entry, Platform.SENSOR, async_add_entities, AppSensor
+        )
     )
 
 

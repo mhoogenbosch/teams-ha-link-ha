@@ -24,10 +24,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the app's switch of one PC."""
-    data = entry.runtime_data
-    assert data is not None
     entry.async_on_unload(
-        async_setup_app_entities(data, Platform.SWITCH, async_add_entities, AppSwitch)
+        async_setup_app_entities(
+            hass, entry, Platform.SWITCH, async_add_entities, AppSwitch
+        )
     )
 
 

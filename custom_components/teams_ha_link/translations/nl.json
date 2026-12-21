@@ -216,6 +216,9 @@
   "exceptions": {
     "mqtt_not_available": {
       "message": "De MQTT-integratie is nog niet beschikbaar."
+    },
+    "empty_toast_message": {
+      "message": "Het bericht van een toastmelding mag niet leeg zijn."
     }
   },
   "device": {
