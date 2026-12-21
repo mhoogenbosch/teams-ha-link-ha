@@ -85,12 +85,19 @@ MQTT device plus a companion device.
   the ones it finds. Pick the PC's device (or its entities) again in those. Entity names
   you did not change follow the integration's translations (for example Dutch).
 - An interrupted migration (a restart, a late answer of the app, an error) continues by
-  itself: on the next message of the app, within a minute, or on the next start. Nothing
-  is removed or moved while the app's MQTT discovery is on.
+  itself: on the next message of the app, after a minute and then less often (up to once
+  an hour), or on the next start. Nothing is removed or moved while the app's MQTT
+  discovery is on.
 - A PC whose app has MQTT discovery already off gets its entities from this integration
   right away, without a question. Its earlier MQTT entities keep their entity_id,
   registry id and settings here too, as long as Home Assistant still knows them as
   removed entities.
+- **Do not turn MQTT discovery off in the app's window yourself; use the repair.** If it
+  happens while Home Assistant runs, MQTT removes the app's device before the
+  integration can read it: the device's area, name, labels and "disabled" are lost
+  (entities that were only disabled through the device come back enabled). The
+  entities themselves keep their entity_id, registry id and settings. Set the device's
+  area, name and labels again on the PC's device afterwards.
 - No migration is offered while the app lists entities this version does not know:
   update the integration first, or they would be lost.
 - **Back to MQTT.** If MQTT discovery is turned back on in the app, the PC has its

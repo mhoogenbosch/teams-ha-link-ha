@@ -52,7 +52,6 @@ from .migration import (
     MigrationStore,
     PcMigration,
     async_get_migration_store,
-    async_schedule_moved_record_cleanup,
     record_step,
 )
 from .models import AppInfo, parse_info
@@ -262,11 +261,8 @@ async def _async_setup_settings(
     entry.async_on_unload(migration.async_cancel)
     if moved:
         # Before the platforms add the entities: repeat the move if the entity registry
-        # on disk did not have it yet, then forget the record once that is saved.
-        migration.async_complete_moved()
-        entry.async_on_unload(
-            async_schedule_moved_record_cleanup(hass, store, data.device_id)
-        )
+        # on disk did not have it yet; forget the record once it surely has it.
+        await migration.async_complete_moved()
 
     @callback
     def update_settings_issues() -> None:
