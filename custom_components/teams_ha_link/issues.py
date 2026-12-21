@@ -1,6 +1,8 @@
-"""Repair issues: app outdated, unknown `info` protocol, and a PC that removed the app.
+"""Repair issues of this integration.
 
-A PC removed the app when it cleared its retained info message.
+App outdated, unknown `info` protocol, a PC that removed the app (it cleared its retained
+info message), and the managed-settings repairs of #23: migrate now, remote settings off,
+discovery back on.
 """
 
 from __future__ import annotations
@@ -15,13 +17,18 @@ from homeassistant.helpers.event import async_call_later
 from .const import (
     CONF_DEVICE_ID,
     DOMAIN,
+    ISSUE_DISCOVERY_BACK_ON,
+    ISSUE_MIGRATE,
     ISSUE_OUTDATED,
     ISSUE_PC_REMOVED,
     ISSUE_PROTOCOL,
+    ISSUE_REMOTE_DISABLED,
+    MIGRATION_OFFERED,
     PC_REMOVED_DELAY,
     SUPPORTED_PROTOCOL,
 )
 from .github import LatestRelease
+from .managed import SettingsState, supports_managed_discovery
 from .models import AppInfo, is_outdated_by_minor
 
 
@@ -194,3 +201,60 @@ def async_delete_issues(hass: HomeAssistant, device_id: str) -> None:
     """
     ir.async_delete_issue(hass, DOMAIN, protocol_issue_id(device_id))
     ir.async_delete_issue(hass, DOMAIN, outdated_issue_id(device_id))
+    for key in SETTINGS_ISSUES:
+        ir.async_delete_issue(hass, DOMAIN, f"{key}_{device_id}")
+
+
+SETTINGS_ISSUES: tuple[str, ...] = (
+    ISSUE_MIGRATE,
+    ISSUE_REMOTE_DISABLED,
+    ISSUE_DISCOVERY_BACK_ON,
+)
+
+
+@callback
+def async_update_settings_issues(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    *,
+    owns_entities: bool,
+    info: AppInfo | None,
+    state: SettingsState | None,
+) -> None:
+    """Show at most one managed-settings repair for a PC (#23).
+
+    Unknown is not "no": without info or settings state the current repairs stay.
+    - Not migrated, app with the capabilities, discovery on: "Migrate now" (only once the
+      migration exists, `MIGRATION_OFFERED`), or "remote settings off" when the user
+      turned remote management off in the app.
+    - Migrated, but the app publishes its discovery again: "Discovery back on". The
+      integration respects that and never turns it off again by itself.
+    """
+    if info is None or state is None:
+        return
+    device_id: str = entry.data[CONF_DEVICE_ID]
+    wanted: str | None = None
+    if owns_entities:
+        if state.ha_discovery:
+            wanted = ISSUE_DISCOVERY_BACK_ON
+    elif (
+        MIGRATION_OFFERED
+        and supports_managed_discovery(info.features)
+        and state.ha_discovery
+    ):
+        wanted = ISSUE_MIGRATE if state.remote_allowed else ISSUE_REMOTE_DISABLED
+    for key in SETTINGS_ISSUES:
+        issue_id = f"{key}_{device_id}"
+        if key != wanted:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+            continue
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=key != ISSUE_REMOTE_DISABLED,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=key,
+            translation_placeholders={"title": entry.title},
+            data={"entry_id": entry.entry_id},
+        )

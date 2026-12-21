@@ -41,8 +41,10 @@ from .issues import (
     async_delete_orphaned_pc_removed_issues,
     async_delete_pc_removed_issue,
     async_update_issues,
+    async_update_settings_issues,
     info_shows_pc_is_back,
 )
+from .managed import ManagedSettings
 from .models import AppInfo, parse_info
 from .seen import async_remember_info
 
@@ -62,6 +64,8 @@ class PcData:
     # This integration creates the app's entities itself (#23).
     owns_entities: bool = False
     platforms: list[Platform] = field(default_factory=list)
+    # The app's managed settings (#23 part B); None only outside a loaded entry.
+    settings: ManagedSettings | None = None
     _listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @callback
@@ -161,6 +165,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     entry.async_on_unload(data.async_add_listener(update_issues))
 
+    await _async_setup_settings(hass, entry, data)
+
     if owns_entities:
         entry.async_on_unload(_async_log_unknown_features(data))
     entry.async_on_unload(releases.async_add_listener(update_issues))
@@ -203,6 +209,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     await hass.config_entries.async_forward_entry_setups(entry, data.platforms)
     return True
+
+
+async def _async_setup_settings(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData
+) -> None:
+    """Listen to the app's managed settings and keep their repairs up to date (#23)."""
+    settings = data.settings = ManagedSettings(hass, data.device_id)
+
+    @callback
+    def update_settings_issues() -> None:
+        async_update_settings_issues(
+            hass,
+            entry,
+            owns_entities=data.owns_entities,
+            info=data.info,
+            state=settings.state,
+        )
+
+    entry.async_on_unload(data.async_add_listener(update_settings_issues))
+    entry.async_on_unload(settings.async_add_listener(update_settings_issues))
+    entry.async_on_unload(await settings.async_subscribe())
 
 
 @callback
