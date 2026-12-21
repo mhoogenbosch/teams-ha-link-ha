@@ -212,10 +212,11 @@ create entities, raise false repairs, and make the migration run without a click
 forged state that says MQTT discovery is off). It cannot remove your data, and it does
 not reach other integrations: the worst case is wrong values and entities to clean up.
 
-Give each PC its own broker user and an ACL so that it can only write to its own topics,
-for example with Mosquitto:
+Give each PC its own broker user that can only write to its own topics. For example,
+with Mosquitto, add these rules to your existing ACL:
 
 ```text
+# Add these to your existing ACL; other clients keep their own rules.
 user homeassistant
 topic readwrite teamshalink/#
 topic readwrite homeassistant/#
@@ -223,11 +224,23 @@ topic readwrite homeassistant/#
 user teams-pc-my_pc
 topic readwrite teamshalink/my_pc/#
 topic write homeassistant/+/teamshalink_my_pc/#
+topic read homeassistant/status
 ```
 
-The last line is only needed while the app's own MQTT discovery is on. Home Assistant's
-own user keeps access to all of `teamshalink/#`: it reads every PC and sends the
-settings requests.
+- These rules are an addition, not a whole ACL. With an `acl_file`, Mosquitto denies
+  everything to users without rules, so an ACL with only these lines breaks other
+  clients such as zigbee2mqtt.
+- Keep the `write` rule on `homeassistant/...`, also after the migration: with
+  discovery off, the app clears its discovery configs there at every (re)connect, and
+  **Remove app data** clears them too. Without the rule a migration keeps waiting for
+  the configs to go, and with MQTT 5 the broker refuses the publish.
+- If the app uses another discovery prefix, replace `homeassistant` in the last two
+  lines of the PC's user.
+- Without `read homeassistant/status` the app does not publish again when Home
+  Assistant comes back online.
+
+Home Assistant's own user keeps access to all of `teamshalink/#`: it reads every PC and
+sends the settings requests.
 
 ## Privacy
 

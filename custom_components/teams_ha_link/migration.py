@@ -290,7 +290,12 @@ class PcMigration:
             if record["step"] != STEP_WAITING:
                 record["step"] = STEP_ASKING
             await self.store.async_set(self.device_id, record)
-            outcome = await settings.async_request_discovery_off()
+            # Never ask for an entry that unloaded during the write.
+            outcome = (
+                Outcome.MIGRATION_INCOMPLETE
+                if self._stopped
+                else await settings.async_request_discovery_off()
+            )
             if self._stopped:
                 # Unloaded or removed meanwhile: a reloaded entry continues from the
                 # record; a removed one has forgotten it.
@@ -508,6 +513,10 @@ class PcMigration:
             async with asyncio.timeout(REMOVAL_TIMEOUT):
                 await gone.wait()
         except TimeoutError:
+            if self._stopped:
+                # Unloaded during the wait: the settings state is no longer followed,
+                # so "discovery is off" may be stale. Never remove on it.
+                return False
             if not self._discovery_off():
                 _LOGGER.warning(
                     "MQTT discovery of %s is on again; its entities stay",
