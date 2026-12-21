@@ -2,6 +2,17 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+### New
+
+- Groundwork for one device per PC (#23): the integration can now create the app's 23
+  entities itself (binary sensors, sensors, the microphone switch and the toast), fed by
+  the app's own MQTT topics, with English and Dutch names. Nothing changes yet: this only
+  becomes active after the migration from MQTT discovery, which follows in a later part.
+  *NL: Voorbereiding op één apparaat per pc: de integratie kan de entiteiten van de app
+  nu zelf aanmaken; dit wordt pas actief na de migratie die in een later deel volgt.*
+
 ## v0.1.2 - 2026-12-20
 
 ### New

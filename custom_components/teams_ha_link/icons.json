@@ -6,6 +6,81 @@
         "state": {
           "on": "mdi:account-group"
         }
+      },
+      "teams_running": {
+        "default": "mdi:microsoft-teams"
+      },
+      "in_meeting": {
+        "default": "mdi:account-group"
+      },
+      "teams_mic_muted": {
+        "default": "mdi:microphone-off"
+      },
+      "video_on": {
+        "default": "mdi:video"
+      },
+      "mic_in_use": {
+        "default": "mdi:microphone"
+      },
+      "camera_in_use": {
+        "default": "mdi:webcam"
+      },
+      "session_locked": {
+        "default": "mdi:monitor-lock"
+      }
+    },
+    "sensor": {
+      "presence": {
+        "default": "mdi:account-circle"
+      },
+      "meeting_minutes_today": {
+        "default": "mdi:timer-outline"
+      },
+      "meeting_minutes_week": {
+        "default": "mdi:timer-outline"
+      },
+      "meeting_minutes_yesterday": {
+        "default": "mdi:timer-outline"
+      },
+      "meeting_minutes_last_week": {
+        "default": "mdi:timer-outline"
+      },
+      "meeting_minutes_total": {
+        "default": "mdi:timer-outline"
+      },
+      "meetings_today": {
+        "default": "mdi:counter"
+      },
+      "meetings_week": {
+        "default": "mdi:counter"
+      },
+      "meetings_last_week": {
+        "default": "mdi:counter"
+      },
+      "meetings_total": {
+        "default": "mdi:counter"
+      },
+      "current_meeting_minutes": {
+        "default": "mdi:timer-outline"
+      },
+      "minutes_since_last_meeting": {
+        "default": "mdi:timer-sand"
+      },
+      "teams_log_health": {
+        "default": "mdi:file-document-check-outline"
+      },
+      "teams_log_last_valid": {
+        "default": "mdi:file-clock-outline"
+      }
+    },
+    "switch": {
+      "system_mic_muted": {
+        "default": "mdi:microphone-off"
+      }
+    },
+    "notify": {
+      "toast": {
+        "default": "mdi:message-badge"
       }
     }
   }

@@ -1,18 +1,23 @@
-"""Person aggregate: "in a meeting on any device"."""
+"""Binary sensors: the person aggregate, and the app's own sensors of an owned PC (#23)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
+from homeassistant.const import STATE_OFF, STATE_ON, Platform
 from homeassistant.core import Event, HomeAssistant, callback, split_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from . import TeamsHaLinkConfigEntry
+from . import PcData, TeamsHaLinkConfigEntry, is_person_entry
 from .const import CONF_DEVICES, CONF_PERSON, KEY_IN_MEETING
+from .entities import AppEntity, parse_on_off
+from .entity import AppEntityBase, async_setup_app_entities
 from .helpers import mqtt_entity_id, mqtt_unique_id
 
 PARALLEL_UPDATES = 0
@@ -38,8 +43,32 @@ async def async_setup_entry(
     entry: TeamsHaLinkConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the aggregate for one person."""
-    async_add_entities([InMeetingOnAnyDevice(hass, entry)])
+    """Set up the aggregate of a person, or the app's binary sensors of a PC."""
+    if is_person_entry(entry):
+        async_add_entities([InMeetingOnAnyDevice(hass, entry)])
+        return
+    data = entry.runtime_data
+    assert data is not None
+    entry.async_on_unload(
+        async_setup_app_entities(
+            data, Platform.BINARY_SENSOR, async_add_entities, AppBinarySensor
+        )
+    )
+
+
+class AppBinarySensor(AppEntityBase, BinarySensorEntity):
+    """One of the app's on/off sensors, such as "In meeting"."""
+
+    def __init__(self, data: PcData, description: AppEntity) -> None:
+        """Initialise the entity."""
+        super().__init__(data, description)
+        if description.device_class is not None:
+            self._attr_device_class = BinarySensorDeviceClass(description.device_class)
+
+    @callback
+    def handle_state(self, payload: bytes) -> None:
+        """`ON`/`OFF`; anything else (also the app's `None`) is unknown."""
+        self._attr_is_on = parse_on_off(payload)
 
 
 class InMeetingOnAnyDevice(BinarySensorEntity):

@@ -70,11 +70,104 @@
     "binary_sensor": {
       "in_meeting_on_any_device": {
         "name": "{person} in a meeting on any device"
+      },
+      "teams_running": {
+        "name": "Teams running"
+      },
+      "in_meeting": {
+        "name": "In meeting"
+      },
+      "teams_mic_muted": {
+        "name": "Teams microphone muted"
+      },
+      "video_on": {
+        "name": "Video on"
+      },
+      "mic_in_use": {
+        "name": "Microphone in use"
+      },
+      "camera_in_use": {
+        "name": "Camera in use"
+      },
+      "session_locked": {
+        "name": "Session locked"
       }
     },
     "update": {
       "app": {
         "name": "App"
+      }
+    },
+    "sensor": {
+      "presence": {
+        "name": "Presence",
+        "state": {
+          "available": "Available",
+          "busy": "Busy",
+          "do_not_disturb": "Do not disturb",
+          "away": "Away",
+          "be_right_back": "Be right back",
+          "in_a_meeting": "In a meeting",
+          "in_a_call": "In a call",
+          "presenting": "Presenting",
+          "offline": "Offline",
+          "unknown": "Unknown"
+        }
+      },
+      "meeting_minutes_today": {
+        "name": "Meeting minutes today"
+      },
+      "meeting_minutes_week": {
+        "name": "Meeting minutes this week"
+      },
+      "meeting_minutes_yesterday": {
+        "name": "Meeting minutes yesterday"
+      },
+      "meeting_minutes_last_week": {
+        "name": "Meeting minutes last week"
+      },
+      "meeting_minutes_total": {
+        "name": "Meeting minutes total"
+      },
+      "meetings_today": {
+        "name": "Meetings today"
+      },
+      "meetings_week": {
+        "name": "Meetings this week"
+      },
+      "meetings_last_week": {
+        "name": "Meetings last week"
+      },
+      "meetings_total": {
+        "name": "Meetings total"
+      },
+      "current_meeting_minutes": {
+        "name": "Current meeting minutes"
+      },
+      "minutes_since_last_meeting": {
+        "name": "Minutes since last meeting"
+      },
+      "teams_log_health": {
+        "name": "Teams log health",
+        "state": {
+          "ok": "OK",
+          "stale": "Stale",
+          "unknown_format": "Unknown format",
+          "not_found": "Not found"
+        }
+      },
+      "teams_log_last_valid": {
+        "name": "Teams log last valid line"
+      }
+    },
+    "switch": {
+      "system_mic_muted": {
+        "name": "System microphone muted"
+      }
+    },
+    "notify": {
+      "toast": {
+        "name": "Toast"
       }
     }
   },
