@@ -1,13 +1,22 @@
 # Protocol 2 proposal
 
-Status: proposal, not implemented. Phase 1 of this integration uses only what the app's
-info protocol 1 publishes. The features below need new topics in the app first. Everything
-stays under the app's own namespace `teamshalink/<device_id>/…`, every inbound payload
-keeps a size limit and exact validation in the app, and the app still opens no ports and
-holds no Home Assistant token.
+Status: designed here, built in the app (mhoogenbosch/teams-ha-link #59: part 1 in #69,
+merged; parts 2–4 in #71, #72 and #73). Phase 1 of this integration (v0.1.2) uses only what
+the app's info protocol 1 publishes. Everything stays under the app's own namespace
+`teamshalink/<device_id>/…`, every inbound payload keeps a size limit and exact validation
+in the app, and the app still opens no ports and holds no Home Assistant token.
 
-The info message would announce protocol 2 and list the new capabilities in `features`,
-so this integration can switch each one on only when the app supports it. Protocol 1
+Each section below gives the design, then **As built** with the places where the app
+differs from it. The app is leading; this document follows it.
+
+## 0. Versioning: capabilities, not a protocol number
+
+The original idea was that the info message announces protocol 2. **As built:** `protocol`
+stays `1`. The integration v0.1.2 accepts only `protocol == 1` and would otherwise create
+the repair "unsupported protocol" and stop discovering new PCs. The layout of `info` does
+not change; the new functions are announced as capabilities in `features`, after the entity
+keys: `stats_hourly`, `toast_rich`, `managed_settings`, `ha_discovery_setting`, `meeting`.
+The integration switches each function on only when its capability is listed. Protocol 1
 fields stay as they are.
 
 ## 1. Statistics backfill
@@ -24,6 +33,19 @@ The integration imports the hours with `async_import_statistics` under its own s
 ids, so the app's `total_increasing` sensors are left alone. A reset in the app is sent as
 a `reset_at` field so the import can start a new series.
 
+**As built** (capability `stats_hourly`):
+
+- One message, no chunks: a retained topic keeps only its last message. The fullest window
+  fits in 32 KiB.
+- `from` and `to` are whole UTC hours, not dates, and only finished hours are sent (`to` =
+  start of the hour in progress). An hour in `from..to` that is not listed had no meeting
+  time.
+- `minutes` is rounded per hour; a meeting counts in the hour in which it reaches 60 s.
+- `since` narrows the window of the answer, which is retained too; `from` says what it
+  covers.
+- `stats/request` is exactly `{"since": "<RFC 3339 on a whole UTC hour>"}`, at most 256
+  bytes, rate limited.
+
 ## 2. Toast with a camera image and buttons
 
 Goal: `teams_ha_link.send_toast` with a title, message, optional camera snapshot and up to
@@ -35,8 +57,32 @@ three buttons, returning the chosen button as response data.
 | `teamshalink/<id>/toast/result` | app → HA | no | `{"id": "<uuid>", "button": "open" \| null, "reason": "clicked" \| "dismissed" \| "timeout" \| "suppressed"}` |
 
 The integration fetches the camera snapshot inside Home Assistant and sends bytes, never a
-URL. The app decodes the image with a memory-safe decoder, runs nothing on a click, and
-may answer `suppressed` while the screen is shared.
+URL. The app decodes the image with a memory-safe decoder and runs nothing on a click.
+
+**As built** (capability `toast_rich`):
+
+- Limits:
+  - `id` is 1–64 of `A-Z a-z 0-9 _ -`;
+  - button ids are 1–32 of `a-z 0-9 _`, unique;
+  - button titles are at most 40 characters;
+  - `timeout` is 5–300 s, default 30;
+  - the image is at most 384 KiB decoded, 4096 × 4096 and 4 megapixels. The app scales it
+    to at most 768 px and shows a fresh PNG.
+- Reasons:
+  - **`invalid`**: a request with a readable `id` was refused.
+  - **`duplicate`**: a toast with this `id` is still waiting. **The integration ignores
+    this answer**, because the waiting toast answers for itself.
+  - **`clicked`** with `button: null` is a click on the toast itself.
+  - **`suppressed`** is anything not shown: notifications off for the app, the rate limit,
+    5 toasts already waiting, Windows refused it, or the app quit while it waited. The app
+    cannot detect screen sharing, so it does not suppress then.
+- Answers without a shown toast are rate limited. `toast/result` is not retained, so an
+  answer is lost while Home Assistant is offline.
+- A toast with buttons stays on screen until a click or the timeout. A click from the
+  notification centre may not reach the app; the answer is then `timeout`.
+- **Privacy:** the picture also appears while the screen is shared, and possibly on the
+  lock screen. The integration should advise (or offer) a check on `in_meeting` and
+  `session_locked` before it sends a camera picture.
 
 ## 3. Managing app settings from Home Assistant
 
@@ -53,6 +99,39 @@ The app shows a setting that is managed from Home Assistant as such in its own w
 lets the user turn remote management off. Broker credentials and TLS settings are never
 remotely manageable.
 
+**As built** (capabilities `managed_settings` and `ha_discovery_setting`):
+
+- **Only `ha_discovery` is managed** (app issue #70). With it off, the app publishes no MQTT
+  discovery configs and clears its own, so this integration can own the entities (#23).
+  Everything else is refused as `not_allowed`:
+  - `home_gateways` (the home networks stay local, and their MAC addresses are not in the
+    state, so they never go to the broker);
+  - `auto_mute_on_lock` (does not exist in the app);
+  - broker, credential and TLS settings.
+- `settings/state` is `{"revision", "remote_allowed", "ha_discovery"}`. `remote_allowed` is
+  false when the user turned remote management off; requests then get `remote_disabled`.
+- **Every change is confirmed on the PC.** The app shows a notification with Allow /
+  Decline (2 minutes), one question at a time.
+  - It answers `pending` at once.
+  - After Allow it answers `ok: true` with the new revision.
+  - Decline, closing the notification or the timeout give `declined`.
+- A request is applied completely or not at all, and only at the current `revision`, which
+  is checked again at Allow.
+- Reasons in `errors`:
+  - `revision: stale`;
+  - `changes: empty`;
+  - `changes: invalid` (a key that is not a setting name);
+  - `<field>: invalid` (wrong type);
+  - `<field>: not_allowed`;
+  - `request: invalid`, `request: pending`, `request: declined`, `request: remote_disabled`.
+- `revision` in the result is the current revision after the request.
+- **Agreement for this integration:**
+  - It asks for `ha_discovery: false` only to take over the entities, and expects
+    `pending` first.
+  - If the state later says `ha_discovery: true` (the user turned it back on in the app),
+    the integration **respects** that: it shows a repair that explains the double entities.
+  - It **never** turns it off again on its own.
+
 ## 4. Assist intents
 
 Goal: "Zit Martijn in een meeting?" / "Is anyone in a call?".
@@ -66,3 +145,13 @@ richer:
 | `teamshalink/<id>/meeting` | app → HA | yes | `{"since": "<ISO time>", "camera": bool, "muted": bool}` while in a meeting, empty when not |
 
 With it, Assist can say how long a meeting has been going on.
+
+**As built** (capability `meeting`):
+
+- `since` is the wall-clock start in UTC (RFC 3339, whole seconds), fixed for the whole
+  meeting. The time since therefore includes sleep of the PC.
+- `camera` and `muted` are **nullable**: `null` while Teams does not show them.
+- The topic is empty outside a meeting and after a normal quit. After a crash or power loss
+  the last message stays retained until the next connect. **`meeting` is therefore only
+  valid while `availability` is `online`.**
+- No title and no participants.
