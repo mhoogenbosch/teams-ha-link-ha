@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 import probatio as vol
@@ -16,10 +17,13 @@ from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
+from . import issues
 from .const import ISSUE_DISCOVERY_BACK_ON, ISSUE_MIGRATE, ISSUE_PC_REMOVED
 from .issues import info_shows_pc_is_back
 from .managed import ManagedSettings, Outcome
 from .seen import async_seen_infos
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class RemovePcRepairFlow(RepairsFlow):
@@ -76,9 +80,10 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
     can try again later; nothing is asked again without a click.
     """
 
-    def __init__(self, entry_id: str | None) -> None:
+    def __init__(self, entry_id: str | None, *, offered: bool) -> None:
         """Initialise the flow for one PC entry."""
         self._entry_id = entry_id
+        self._offered = offered
         self._task: asyncio.Task[Outcome] | None = None
         self._error: Outcome | None = None
         self._title = "?"
@@ -87,6 +92,9 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> RepairsFlowResult:
         """Start with the explanation."""
+        if not self._offered:
+            # Defense in depth: the issue itself is not raised before the migration.
+            return self.async_abort(reason="not_offered")
         return await self.async_step_confirm()
 
     async def async_step_confirm(
@@ -114,22 +122,36 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
             if settings is None:
                 return self.async_abort(reason="pc_not_loaded")
             self._task = self.hass.async_create_background_task(
-                settings.async_request_ha_discovery(False),
+                settings.async_request_discovery_off(),
                 f"teams_ha_link ha_discovery off {settings.device_id}",
             )
+            # Always show the progress first, also when the task is already done (an
+            # eager task that needed no answer): returning "progress done" from the
+            # same call would make the flow manager run the next step with the same
+            # user input, which would ask again.
+            return self._show_progress()
         if not self._task.done():
-            return self.async_show_progress(
-                step_id="ask",
-                progress_action="wait_for_pc",
-                progress_task=self._task,
-                description_placeholders=self._placeholders(),
-            )
-        outcome = self._task.result()
-        self._task = None
+            return self._show_progress()
+        task, self._task = self._task, None
+        try:
+            outcome = task.result()
+        except Exception:
+            # Never leave the dialog on its spinner: an unexpected error is "no answer".
+            _LOGGER.exception("Asking the app to turn its MQTT discovery off failed")
+            outcome = Outcome.NO_ANSWER
         if outcome is Outcome.OK:
             return self.async_show_progress_done(next_step_id="done")
         self._error = outcome
         return self.async_show_progress_done(next_step_id="confirm")
+
+    def _show_progress(self) -> RepairsFlowResult:
+        assert self._task is not None
+        return self.async_show_progress(
+            step_id="ask",
+            progress_action="wait_for_pc",
+            progress_task=self._task,
+            description_placeholders=self._placeholders(),
+        )
 
     async def async_step_done(
         self, user_input: dict[str, Any] | None = None
@@ -159,6 +181,7 @@ async def async_create_fix_flow(
     if issue_id.startswith((f"{ISSUE_MIGRATE}_", f"{ISSUE_DISCOVERY_BACK_ON}_")):
         entry_id = (data or {}).get("entry_id")
         return AskDiscoveryOffRepairFlow(
-            entry_id if isinstance(entry_id, str) else None
+            entry_id if isinstance(entry_id, str) else None,
+            offered=issues.MIGRATION_OFFERED,
         )
     return RemovePcRepairFlow()

@@ -15,6 +15,15 @@ allows it on the PC. See docs/PROTOCOL-2-PROPOSAL.md, section 3, "As built":
 This integration only asks after a click of the user in a repair, never on its own, and it
 never turns `ha_discovery` back off by itself. After `ok: true` it acts only once
 `settings/state` shows the new value.
+
+Correlation: a result carries no request id. Before `pending`, the first readable result is
+taken as the answer to this request. That window cannot be closed by the protocol: a
+result of another client's request that arrives in it (for example a second Home Assistant
+on the same broker) is taken as ours. After `pending`, only answers this request can still
+get are accepted: `ok: true`, `request: declined`, `request: remote_disabled` (the user
+turned remote management off meanwhile) and `revision: stale` with a newer revision than
+ours (the setting was changed in the app's window meanwhile). `busy`, `invalid`, `not_allowed` and `changes: ...` then
+belong to another request and are ignored.
 """
 
 from __future__ import annotations
@@ -29,6 +38,7 @@ from typing import Any, Final
 
 from homeassistant.components import mqtt
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 
 from .const import TOPIC_BASE
 
@@ -54,19 +64,27 @@ FINAL_ANSWER_TIMEOUT: Final = 40.0
 STATE_TIMEOUT: Final = 10.0
 # After `busy`, how long an open question on the PC can last at most.
 BUSY_HOLD: Final = FINAL_ANSWER_TIMEOUT
+# After `declined`, seconds in which a new click is answered `declined` here, without
+# asking the app: quick repeated clicks would hit its rate limit and get no answer.
+DECLINED_HOLD: Final = 10.0
+# After `declined`, seconds to wait for a state with `remote_allowed: false`: that is
+# "Don't ask again" on the PC, not a plain refusal.
+DONT_ASK_WAIT: Final = 2.0
 
 
 class Outcome(StrEnum):
     """The end of one request, as shown to the user."""
 
     OK = "ok"
-    # The app does not list `managed_settings` and `ha_discovery_setting`.
-    NOT_SUPPORTED = "not_supported"
     # No `settings/state` seen: the app is offline or never published it.
     NO_STATE = "no_state"
     # No answer in time: the app or the broker is gone.
     NO_ANSWER = "no_answer"
+    # Home Assistant could not publish: no broker, or MQTT is not loaded.
+    NOT_CONNECTED = "not_connected"
     REMOTE_DISABLED = "remote_disabled"
+    # "Don't ask again" on the PC: declined, and remote management turned off.
+    REMOTE_TURNED_OFF = "remote_turned_off"
     BUSY = "busy"
     DECLINED = "declined"
     STALE = "stale"
@@ -172,6 +190,20 @@ def outcome_of(errors: dict[str, str]) -> Outcome:
     return Outcome.INVALID
 
 
+def _answers_after_pending(result: SettingsResult, revision: int) -> bool:
+    """Return True if `result` can be the final answer to our pending request.
+
+    `stale` counts only with a newer revision than ours: the setting was changed in the
+    app's window meanwhile. A `stale` at our own revision answers another request.
+    """
+    if result.ok or result.errors in (
+        {"request": "declined"},
+        {"request": "remote_disabled"},
+    ):
+        return True
+    return result.errors == {"revision": "stale"} and result.revision > revision
+
+
 def settings_topic(device_id: str, name: str) -> str:
     """Return `teamshalink/<id>/settings/<name>`."""
     return f"{TOPIC_BASE}/{device_id}/settings/{name}"
@@ -196,6 +228,8 @@ class ManagedSettings:
         ] = []
         # Loop time until which a question on the PC may still be open after `busy`.
         self._busy_until: float | None = None
+        # Loop time until which a new click is answered `declined` here (DECLINED_HOLD).
+        self._declined_until: float | None = None
 
     async def async_subscribe(self) -> CALLBACK_TYPE:
         """Subscribe to `settings/state` and `settings/result`; return the remover."""
@@ -265,6 +299,9 @@ class ManagedSettings:
 
     @callback
     def _result_received(self, msg: mqtt.ReceiveMessage) -> None:
+        if msg.retain:
+            # The app never retains a result; an old retained one answers nothing.
+            return
         result = parse_settings_result(bytes(msg.payload))
         if result is None:
             _LOGGER.debug("Ignoring an unreadable settings result on %s", msg.topic)
@@ -275,20 +312,25 @@ class ManagedSettings:
             # A final answer to some request: the open question is over.
             self._busy_until = None
 
-    async def async_request_ha_discovery(self, value: bool) -> Outcome:
-        """Ask the app to set `ha_discovery`; the user confirms it on the PC.
+    async def async_request_discovery_off(self) -> Outcome:
+        """Ask the app to turn its MQTT discovery off; the user confirms it on the PC.
 
-        Only call this after a click of the user. `stale` is retried once with the
-        newer revision; every other refusal is returned as it is.
+        Only call this after a click of the user. There is deliberately no way to ask
+        for another value here: the integration never turns the app's discovery off or
+        on by itself. `stale` is retried once with the newer revision; every other
+        refusal is returned as it is.
         """
         if self._lock.locked():
             return Outcome.BUSY
         async with self._lock:
-            return await self._async_request(value)
+            return await self._async_request(False)
 
     async def _async_request(self, value: bool) -> Outcome:
-        if self._busy_until is not None and self.hass.loop.time() < self._busy_until:
+        now = self.hass.loop.time()
+        if self._busy_until is not None and now < self._busy_until:
             return Outcome.BUSY
+        if self._declined_until is not None and now < self._declined_until:
+            return Outcome.DECLINED
         outcome = await self._async_try(value)
         if outcome is Outcome.STALE:
             # The settings changed meanwhile: once more, at the new revision.
@@ -303,28 +345,46 @@ class ManagedSettings:
             return Outcome.OK
         if not state.remote_allowed:
             return Outcome.REMOTE_DISABLED
-        result = await self._async_ask(state.revision, value)
+        try:
+            result = await self._async_ask(state.revision, value)
+        except HomeAssistantError as err:
+            _LOGGER.debug("Could not ask the app on %s: %s", self.device_id, err)
+            return Outcome.NOT_CONNECTED
+        return await self._async_outcome(result, value)
+
+    async def _async_outcome(
+        self, result: SettingsResult | None, value: bool
+    ) -> Outcome:
         if result is None:
             return Outcome.NO_ANSWER
         if result.ok:
             shown = await self._async_wait_for_state(lambda s: s.ha_discovery == value)
             return Outcome.OK if shown else Outcome.NOT_APPLIED
-        outcome = outcome_of(result.errors)
-        if outcome is Outcome.STALE:
-            newer = result.revision
-            await self._async_wait_for_state(lambda s: s.revision >= newer)
-        elif outcome is Outcome.BUSY:
-            self._busy_until = self.hass.loop.time() + BUSY_HOLD
         _LOGGER.debug(
             "The app on %s refused ha_discovery=%s: %s",
             self.device_id,
             value,
             result.errors,
         )
+        outcome = outcome_of(result.errors)
+        if outcome is Outcome.STALE:
+            newer = result.revision
+            await self._async_wait_for_state(lambda s: s.revision >= newer)
+        elif outcome is Outcome.BUSY:
+            self._busy_until = self.hass.loop.time() + BUSY_HOLD
+        elif outcome is Outcome.DECLINED:
+            self._declined_until = self.hass.loop.time() + DECLINED_HOLD
+            if await self._async_wait_for_state(
+                lambda s: not s.remote_allowed, DONT_ASK_WAIT
+            ):
+                return Outcome.REMOTE_TURNED_OFF
         return outcome
 
     async def _async_ask(self, revision: int, value: bool) -> SettingsResult | None:
-        """Publish one request; return its final answer, or None without one."""
+        """Publish one request; return its final answer, or None without one.
+
+        Raises HomeAssistantError if the request cannot be published.
+        """
         queue: asyncio.Queue[SettingsResult] = asyncio.Queue()
         self._results = queue
         try:
@@ -339,30 +399,43 @@ class ManagedSettings:
                 0,
                 False,
             )
-            timeout = FIRST_ANSWER_TIMEOUT
-            while True:
-                try:
-                    async with asyncio.timeout(timeout):
-                        result = await queue.get()
-                except TimeoutError:
-                    return None
-                if not result.is_pending:
-                    return result
-                timeout = FINAL_ANSWER_TIMEOUT
+            pending = False
+            async with asyncio.timeout(FIRST_ANSWER_TIMEOUT) as deadline:
+                while True:
+                    result = await queue.get()
+                    if result.is_pending and not pending:
+                        pending = True
+                        deadline.reschedule(
+                            self.hass.loop.time() + FINAL_ANSWER_TIMEOUT
+                        )
+                        continue
+                    if not pending:
+                        return result
+                    if _answers_after_pending(result, revision):
+                        return result
+                    _LOGGER.debug(
+                        "Ignoring a settings result of another request on %s: %s",
+                        self.device_id,
+                        result.errors,
+                    )
+        except TimeoutError:
+            return None
         finally:
             self._results = None
 
     async def _async_wait_for_state(
-        self, predicate: Callable[[SettingsState], bool]
+        self,
+        predicate: Callable[[SettingsState], bool],
+        timeout: float | None = None,
     ) -> bool:
-        """Wait up to STATE_TIMEOUT s for a state that matches; return whether it came."""
+        """Wait for a matching state; return whether it came (default STATE_TIMEOUT s)."""
         if self.state is not None and predicate(self.state):
             return True
         future: asyncio.Future[None] = self.hass.loop.create_future()
         waiter = (predicate, future)
         self._state_waiters.append(waiter)
         try:
-            async with asyncio.timeout(STATE_TIMEOUT):
+            async with asyncio.timeout(STATE_TIMEOUT if timeout is None else timeout):
                 await future
         except TimeoutError:
             return False

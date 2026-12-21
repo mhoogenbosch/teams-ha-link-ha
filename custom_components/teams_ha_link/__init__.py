@@ -40,6 +40,7 @@ from .issues import (
     async_delete_issues,
     async_delete_orphaned_pc_removed_issues,
     async_delete_pc_removed_issue,
+    async_delete_settings_issues,
     async_update_issues,
     async_update_settings_issues,
     info_shows_pc_is_back,
@@ -303,3 +304,4 @@ async def async_remove_entry(
     if not is_person_entry(entry):
         async_remember_info(hass, entry.data[CONF_DEVICE_ID], None)
         async_delete_pc_removed_issue(hass, entry.data[CONF_DEVICE_ID])
+        async_delete_settings_issues(hass, entry.data[CONF_DEVICE_ID])

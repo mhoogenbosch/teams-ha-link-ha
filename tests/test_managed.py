@@ -37,6 +37,7 @@ from custom_components.teams_ha_link.managed import (
 )
 from custom_components.teams_ha_link.repairs import async_create_fix_flow
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
@@ -95,6 +96,8 @@ def short_timeouts() -> Any:
         patch.object(managed, "FINAL_ANSWER_TIMEOUT", 0.3),
         patch.object(managed, "STATE_TIMEOUT", 0.2),
         patch.object(managed, "BUSY_HOLD", 60.0),
+        patch.object(managed, "DECLINED_HOLD", 0.0),
+        patch.object(managed, "DONT_ASK_WAIT", 0.05),
     ):
         yield
 
@@ -211,13 +214,13 @@ async def test_nothing_is_asked_without_a_reason(
     app = FakeApp(hass, mqtt_mock)
     client = await _setup(hass, pc_entry, aioclient_mock)
     # No state seen: the app is offline or too old.
-    assert await client.async_request_ha_discovery(False) is Outcome.NO_STATE
+    assert await client.async_request_discovery_off() is Outcome.NO_STATE
     async_fire_mqtt_message(hass, f"{BASE}/state", state(remote=False))
     await hass.async_block_till_done()
-    assert await client.async_request_ha_discovery(False) is Outcome.REMOTE_DISABLED
+    assert await client.async_request_discovery_off() is Outcome.REMOTE_DISABLED
     async_fire_mqtt_message(hass, f"{BASE}/state", state(5, discovery=False))
     await hass.async_block_till_done()
-    assert await client.async_request_ha_discovery(False) is Outcome.OK
+    assert await client.async_request_discovery_off() is Outcome.OK
     assert app.requests == []
 
 
@@ -234,7 +237,7 @@ async def test_pending_then_ok_checks_the_state(
         ("result", result(5)),
         ("state", state(5, discovery=False)),
     )
-    assert await client.async_request_ha_discovery(False) is Outcome.OK
+    assert await client.async_request_discovery_off() is Outcome.OK
     assert app.requests == [{"revision": 4, "changes": {"ha_discovery": False}}]
     # Not retained, QoS 0: a duplicate would be a second question.
     assert app.publishes[0][2:] == (0, False)
@@ -250,7 +253,7 @@ async def test_ok_without_the_state_is_not_applied(
     app = FakeApp(hass, mqtt_mock)
     client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
     app.answer(("result", result(4, request="pending")), ("result", result(5)))
-    assert await client.async_request_ha_discovery(False) is Outcome.NOT_APPLIED
+    assert await client.async_request_discovery_off() is Outcome.NOT_APPLIED
 
 
 async def test_stale_is_retried_once_with_the_new_revision(
@@ -267,7 +270,7 @@ async def test_stale_is_retried_once_with_the_new_revision(
         ("result", result(7)),
         ("state", state(7, discovery=False)),
     )
-    assert await client.async_request_ha_discovery(False) is Outcome.OK
+    assert await client.async_request_discovery_off() is Outcome.OK
     assert [r["revision"] for r in app.requests] == [4, 6]
 
 
@@ -281,7 +284,7 @@ async def test_stale_twice_gives_up(
     client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
     app.answer(("result", result(6, revision="stale")), ("state", state(6)))
     app.answer(("result", result(8, revision="stale")), ("state", state(8)))
-    assert await client.async_request_ha_discovery(False) is Outcome.STALE
+    assert await client.async_request_discovery_off() is Outcome.STALE
     assert len(app.requests) == 2
 
 
@@ -316,7 +319,7 @@ async def test_refusals(
     app = FakeApp(hass, mqtt_mock)
     client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
     app.answer(*answers)
-    assert await client.async_request_ha_discovery(False) is expected
+    assert await client.async_request_discovery_off() is expected
     assert len(app.requests) == 1
 
 
@@ -329,15 +332,15 @@ async def test_busy_waits_for_the_open_question(
     app = FakeApp(hass, mqtt_mock)
     client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
     app.answer(("result", result(4, request="busy")))
-    assert await client.async_request_ha_discovery(False) is Outcome.BUSY
+    assert await client.async_request_discovery_off() is Outcome.BUSY
     # Still open: not asked again.
-    assert await client.async_request_ha_discovery(False) is Outcome.BUSY
+    assert await client.async_request_discovery_off() is Outcome.BUSY
     assert len(app.requests) == 1
     # A final answer to the other request ends the open question.
     async_fire_mqtt_message(hass, f"{BASE}/result", result(4, request="declined"))
     await hass.async_block_till_done()
     app.answer(("result", result(4, request="busy")))
-    assert await client.async_request_ha_discovery(False) is Outcome.BUSY
+    assert await client.async_request_discovery_off() is Outcome.BUSY
     assert len(app.requests) == 2
     # So does a change of the state.
     async_fire_mqtt_message(hass, f"{BASE}/state", state(5))
@@ -347,7 +350,7 @@ async def test_busy_waits_for_the_open_question(
         ("result", result(6)),
         ("state", state(6, discovery=False)),
     )
-    assert await client.async_request_ha_discovery(False) is Outcome.OK
+    assert await client.async_request_discovery_off() is Outcome.OK
     assert len(app.requests) == 3
 
 
@@ -361,11 +364,11 @@ async def test_one_request_at_a_time(
     client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
     app.answer(("result", result(4, request="pending")))
     first = hass.async_create_background_task(
-        client.async_request_ha_discovery(False), "first"
+        client.async_request_discovery_off(), "first"
     )
     await asyncio.sleep(0.01)
     assert client.asking
-    assert await client.async_request_ha_discovery(False) is Outcome.BUSY
+    assert await client.async_request_discovery_off() is Outcome.BUSY
     async_fire_mqtt_message(hass, f"{BASE}/result", result(4, request="declined"))
     assert await first is Outcome.DECLINED
     assert len(app.requests) == 1
@@ -455,7 +458,10 @@ async def test_migration_repairs_follow_the_state(
     async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=CAPS))
     await hass.async_block_till_done()
     assert issues.async_get_issue(DOMAIN, MIGRATE) is not None
+    # Unload keeps it (an ignored repair stays ignored); removing the entry deletes it.
     assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    assert issues.async_get_issue(DOMAIN, MIGRATE) is not None
+    assert await hass.config_entries.async_remove(pc_entry.entry_id)
     assert issues.async_get_issue(DOMAIN, MIGRATE) is None
 
 
@@ -560,6 +566,7 @@ async def test_fix_flow_asks_only_after_submit(
     assert ir.async_get(hass).async_get_issue(DOMAIN, MIGRATE) is None
 
 
+@pytest.mark.usefixtures("offered")
 async def test_fix_flow_without_a_loaded_entry(hass: HomeAssistant) -> None:
     flow = await async_create_fix_flow(hass, MIGRATE, {"entry_id": "missing"})
     flow.hass = hass
@@ -570,3 +577,220 @@ async def test_fix_flow_without_a_loaded_entry(hass: HomeAssistant) -> None:
     result = await flow.async_step_confirm({})
     assert result["type"] == "abort"
     assert result["reason"] == "pc_not_loaded"
+
+
+# Review fixes (#27).
+
+
+async def test_foreign_answers_after_pending_are_ignored(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """After `pending`, `busy`, `invalid` and a `stale` at our revision are not ours."""
+    app = FakeApp(hass, mqtt_mock)
+    client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    app.answer(
+        ("result", result(4, request="pending")),
+        ("result", result(4, request="busy")),
+        ("result", result(4, ha_discovery="not_allowed")),
+        ("result", result(4, revision="stale")),
+        ("result", result(5)),
+        ("state", state(5, discovery=False)),
+    )
+    assert await client.async_request_discovery_off() is Outcome.OK
+    # The foreign `stale` caused no second request.
+    assert len(app.requests) == 1
+
+
+async def test_stale_after_pending_when_the_window_changed(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """The user changed the setting in the app while the question was open."""
+    app = FakeApp(hass, mqtt_mock)
+    client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    app.answer(
+        ("result", result(4, request="pending")),
+        ("state", state(5)),
+        ("result", result(5, revision="stale")),
+    )
+    app.answer(
+        ("result", result(5, request="pending")),
+        ("result", result(6)),
+        ("state", state(6, discovery=False)),
+    )
+    assert await client.async_request_discovery_off() is Outcome.OK
+    assert [r["revision"] for r in app.requests] == [4, 5]
+
+
+async def test_publish_error_is_not_connected(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    mqtt_mock.async_publish.side_effect = HomeAssistantError("no broker")
+    assert await client.async_request_discovery_off() is Outcome.NOT_CONNECTED
+    assert not client.asking
+
+
+async def test_retained_result_is_ignored(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    app = FakeApp(hass, mqtt_mock)
+    client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    app.answer()
+
+    async def retained() -> None:
+        await asyncio.sleep(0.01)
+        async_fire_mqtt_message(hass, f"{BASE}/result", result(5), retain=True)
+
+    hass.async_create_background_task(retained(), "retained")
+    assert await client.async_request_discovery_off() is Outcome.NO_ANSWER
+
+
+async def test_dont_ask_again_is_recognised(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    app = FakeApp(hass, mqtt_mock)
+    client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    app.answer(
+        ("result", result(4, request="pending")),
+        ("result", result(4, request="declined")),
+        ("state", state(5, remote=False)),
+    )
+    assert await client.async_request_discovery_off() is Outcome.REMOTE_TURNED_OFF
+
+
+async def test_quick_clicks_after_declined_ask_nothing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """The app rate-limits answers; a quick second click is answered here."""
+    app = FakeApp(hass, mqtt_mock)
+    client = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    app.answer(("result", result(4, request="declined")))
+    with patch.object(managed, "DECLINED_HOLD", 60.0):
+        assert await client.async_request_discovery_off() is Outcome.DECLINED
+        assert await client.async_request_discovery_off() is Outcome.DECLINED
+    assert len(app.requests) == 1
+
+
+async def test_fix_flow_is_gated(hass: HomeAssistant) -> None:
+    """Before the migration exists the flow refuses, even if an issue were there."""
+    flow = await async_create_fix_flow(hass, MIGRATE, {"entry_id": "x"})
+    flow.hass = hass
+    flow.handler = DOMAIN
+    flow.issue_id = MIGRATE
+    step = await flow.async_step_init()
+    assert step["type"] == "abort"
+    assert step["reason"] == "not_offered"
+
+
+@pytest.mark.usefixtures("offered")
+async def test_ignored_repair_stays_ignored_after_a_reload(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    issues = ir.async_get(hass)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    ir.async_ignore_issue(hass, DOMAIN, MIGRATE, True)
+    assert issues.async_get_issue(DOMAIN, MIGRATE).dismissed_version is not None
+    assert await hass.config_entries.async_reload(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=CAPS))
+    async_fire_mqtt_message(hass, f"{BASE}/state", state(4), retain=True)
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, MIGRATE).dismissed_version is not None
+
+
+@pytest.mark.usefixtures("offered")
+async def test_fix_flow_survives_an_unexpected_error(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    settings = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    client = await hass_client()
+    step = await _start_fix(client, MIGRATE)
+    flow_id = step["flow_id"]
+    with patch.object(
+        ManagedSettings,
+        "async_request_discovery_off",
+        side_effect=RuntimeError("boom"),
+    ):
+        resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
+        assert (await resp.json())["type"] == "progress"
+        await _wait_for(hass, settings)
+    resp = await client.get(f"/api/repairs/issues/fix/{flow_id}")
+    step = await resp.json()
+    assert step["type"] == "form"
+    assert step["errors"] == {"base": "no_answer"}
+
+
+@pytest.mark.usefixtures("offered")
+async def test_closing_the_dialog_cancels_the_request(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    assert await async_setup_component(hass, "repairs", {})
+    app = FakeApp(hass, mqtt_mock)
+    settings = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    client = await hass_client()
+    step = await _start_fix(client, MIGRATE)
+    flow_id = step["flow_id"]
+    app.answer(("result", result(4, request="pending")))
+    with patch.object(managed, "FINAL_ANSWER_TIMEOUT", 30.0):
+        resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
+        assert (await resp.json())["type"] == "progress"
+        await asyncio.sleep(0.05)
+        assert settings.asking
+        resp = await client.delete(f"/api/repairs/issues/fix/{flow_id}")
+        assert resp.status == 200
+        await asyncio.sleep(0.01)
+        assert not settings.asking
+
+
+@pytest.mark.usefixtures("offered")
+async def test_fix_flow_with_an_immediate_refusal(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """An answer without asking the app (here: no broker) does not loop the flow."""
+    assert await async_setup_component(hass, "repairs", {})
+    settings = await _setup(hass, pc_entry, aioclient_mock, settings=state(4))
+    client = await hass_client()
+    step = await _start_fix(client, MIGRATE)
+    flow_id = step["flow_id"]
+    mqtt_mock.async_publish.side_effect = HomeAssistantError("no broker")
+    resp = await client.post(f"/api/repairs/issues/fix/{flow_id}", json={})
+    assert (await resp.json())["type"] == "progress"
+    await _wait_for(hass, settings)
+    resp = await client.get(f"/api/repairs/issues/fix/{flow_id}")
+    step = await resp.json()
+    assert step["errors"] == {"base": "not_connected"}
+    assert mqtt_mock.async_publish.call_count == 1
