@@ -207,19 +207,21 @@
           "wait_for_pc": "Ga nu naar `{title}` en klik op **Toestaan** in de melding van Teams HA Link. Die wacht ongeveer 25 seconden."
         },
         "error": {
-          "not_supported": "De app op deze pc kan MQTT-discovery niet vanuit Home Assistant uitzetten. Werk eerst de app bij.",
           "no_state": "Home Assistant heeft de instellingen van de app nog niet gezien. Zorg dat de app draait en verbonden is en probeer het opnieuw.",
           "no_answer": "De app gaf geen antwoord. Zorg dat hij draait en met de broker verbonden is en probeer het opnieuw.",
+          "not_connected": "Home Assistant is niet met de MQTT-broker verbonden. Controleer de MQTT-integratie en probeer het opnieuw.",
           "remote_disabled": "De app laat Home Assistant zijn instellingen niet wijzigen. Zet in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan en probeer het opnieuw.",
+          "remote_turned_off": "Je koos op de pc **Niet meer vragen**: de app laat Home Assistant zijn instellingen niet meer wijzigen. Wil je dat weer toestaan, zet dan in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan.",
           "busy": "Er staat op de pc nog een andere vraag open. Beantwoord die of wacht een halve minuut en probeer het opnieuw.",
-          "declined": "De wijziging is op de pc geweigerd, weggeklikt of niet op tijd beantwoord. Daarna vraagt de app 10 minuten niets, en na drie keer pas weer na een herstart.",
+          "declined": "De wijziging is op de pc geweigerd, weggeklikt of niet op tijd beantwoord. Daarna vraagt de app 10 minuten niets, en na drie keer pas weer na een herstart, of nadat je **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** in het venster van de app uit en weer aan zet.",
           "stale": "De instellingen van de app veranderden tijdens het vragen. Probeer het opnieuw.",
           "not_allowed": "De app laat Home Assistant deze instelling niet wijzigen.",
           "invalid": "De app weigerde het verzoek als ongeldig. Werk deze integratie en de app bij en probeer het opnieuw.",
           "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw."
         },
         "abort": {
-          "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is."
+          "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is.",
+          "not_offered": "Deze melding is in deze versie van de integratie niet beschikbaar."
         }
       }
     },
@@ -236,19 +238,21 @@
           "wait_for_pc": "Ga nu naar `{title}` en klik op **Toestaan** in de melding van Teams HA Link. Die wacht ongeveer 25 seconden."
         },
         "error": {
-          "not_supported": "De app op deze pc kan MQTT-discovery niet vanuit Home Assistant uitzetten. Werk eerst de app bij.",
           "no_state": "Home Assistant heeft de instellingen van de app nog niet gezien. Zorg dat de app draait en verbonden is en probeer het opnieuw.",
           "no_answer": "De app gaf geen antwoord. Zorg dat hij draait en met de broker verbonden is en probeer het opnieuw.",
+          "not_connected": "Home Assistant is niet met de MQTT-broker verbonden. Controleer de MQTT-integratie en probeer het opnieuw.",
           "remote_disabled": "De app laat Home Assistant zijn instellingen niet wijzigen. Zet in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan en probeer het opnieuw.",
+          "remote_turned_off": "Je koos op de pc **Niet meer vragen**: de app laat Home Assistant zijn instellingen niet meer wijzigen. Wil je dat weer toestaan, zet dan in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan.",
           "busy": "Er staat op de pc nog een andere vraag open. Beantwoord die of wacht een halve minuut en probeer het opnieuw.",
-          "declined": "De wijziging is op de pc geweigerd, weggeklikt of niet op tijd beantwoord. Daarna vraagt de app 10 minuten niets, en na drie keer pas weer na een herstart.",
+          "declined": "De wijziging is op de pc geweigerd, weggeklikt of niet op tijd beantwoord. Daarna vraagt de app 10 minuten niets, en na drie keer pas weer na een herstart, of nadat je **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** in het venster van de app uit en weer aan zet.",
           "stale": "De instellingen van de app veranderden tijdens het vragen. Probeer het opnieuw.",
           "not_allowed": "De app laat Home Assistant deze instelling niet wijzigen.",
           "invalid": "De app weigerde het verzoek als ongeldig. Werk deze integratie en de app bij en probeer het opnieuw.",
           "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw."
         },
         "abort": {
-          "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is."
+          "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is.",
+          "not_offered": "Deze melding is in deze versie van de integratie niet beschikbaar."
         }
       }
     },

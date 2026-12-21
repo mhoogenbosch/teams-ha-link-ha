@@ -207,19 +207,21 @@
           "wait_for_pc": "Go to `{title}` now and click **Allow** in the notification of Teams HA Link. It waits about 25 seconds."
         },
         "error": {
-          "not_supported": "The app on this PC cannot turn its MQTT discovery off from Home Assistant. Update the app first.",
           "no_state": "Home Assistant has not seen the settings of the app yet. Make sure the app runs and is connected, then try again.",
           "no_answer": "The app did not answer. Make sure it runs and is connected to the broker, then try again.",
+          "not_connected": "Home Assistant is not connected to the MQTT broker. Check the MQTT integration, then try again.",
           "remote_disabled": "The app does not let Home Assistant change its settings. Turn on **Home Assistant may turn MQTT discovery on or off (asks you first)** in the app's window, then try again.",
+          "remote_turned_off": "You chose **Don't ask again** on the PC: the app no longer lets Home Assistant change its settings. To allow it again, turn on **Home Assistant may turn MQTT discovery on or off (asks you first)** in the app's window.",
           "busy": "Another question is still open on the PC. Answer it, or wait half a minute, then try again.",
-          "declined": "The change was declined on the PC, closed, or not answered in time. After that the app asks nothing for 10 minutes, and after three times not until it restarts.",
+          "declined": "The change was declined on the PC, closed, or not answered in time. After that the app asks nothing for 10 minutes, and after three times not until it restarts, or until you turn **Home Assistant may turn MQTT discovery on or off (asks you first)** off and on again in the app's window.",
           "stale": "The settings of the app changed while asking. Try again.",
           "not_allowed": "The app does not let Home Assistant change this setting.",
           "invalid": "The app refused the request as invalid. Update this integration and the app, then try again.",
           "not_applied": "The app said yes, but its settings do not show the change. Try again in a moment."
         },
         "abort": {
-          "pc_not_loaded": "The integration entry of this PC is not loaded. Try again once it is."
+          "pc_not_loaded": "The integration entry of this PC is not loaded. Try again once it is.",
+          "not_offered": "This repair is not available in this version of the integration."
         }
       }
     },
@@ -236,19 +238,21 @@
           "wait_for_pc": "Go to `{title}` now and click **Allow** in the notification of Teams HA Link. It waits about 25 seconds."
         },
         "error": {
-          "not_supported": "The app on this PC cannot turn its MQTT discovery off from Home Assistant. Update the app first.",
           "no_state": "Home Assistant has not seen the settings of the app yet. Make sure the app runs and is connected, then try again.",
           "no_answer": "The app did not answer. Make sure it runs and is connected to the broker, then try again.",
+          "not_connected": "Home Assistant is not connected to the MQTT broker. Check the MQTT integration, then try again.",
           "remote_disabled": "The app does not let Home Assistant change its settings. Turn on **Home Assistant may turn MQTT discovery on or off (asks you first)** in the app's window, then try again.",
+          "remote_turned_off": "You chose **Don't ask again** on the PC: the app no longer lets Home Assistant change its settings. To allow it again, turn on **Home Assistant may turn MQTT discovery on or off (asks you first)** in the app's window.",
           "busy": "Another question is still open on the PC. Answer it, or wait half a minute, then try again.",
-          "declined": "The change was declined on the PC, closed, or not answered in time. After that the app asks nothing for 10 minutes, and after three times not until it restarts.",
+          "declined": "The change was declined on the PC, closed, or not answered in time. After that the app asks nothing for 10 minutes, and after three times not until it restarts, or until you turn **Home Assistant may turn MQTT discovery on or off (asks you first)** off and on again in the app's window.",
           "stale": "The settings of the app changed while asking. Try again.",
           "not_allowed": "The app does not let Home Assistant change this setting.",
           "invalid": "The app refused the request as invalid. Update this integration and the app, then try again.",
           "not_applied": "The app said yes, but its settings do not show the change. Try again in a moment."
         },
         "abort": {
-          "pc_not_loaded": "The integration entry of this PC is not loaded. Try again once it is."
+          "pc_not_loaded": "The integration entry of this PC is not loaded. Try again once it is.",
+          "not_offered": "This repair is not available in this version of the integration."
         }
       }
     },

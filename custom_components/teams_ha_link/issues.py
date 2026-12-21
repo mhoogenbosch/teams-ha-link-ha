@@ -201,6 +201,15 @@ def async_delete_issues(hass: HomeAssistant, device_id: str) -> None:
     """
     ir.async_delete_issue(hass, DOMAIN, protocol_issue_id(device_id))
     ir.async_delete_issue(hass, DOMAIN, outdated_issue_id(device_id))
+
+
+@callback
+def async_delete_settings_issues(hass: HomeAssistant, device_id: str) -> None:
+    """Remove the managed-settings repairs of a PC (when its entry is removed).
+
+    Not on unload: deleting an issue forgets that the user ignored it, and a reload
+    would then show it again.
+    """
     for key in SETTINGS_ISSUES:
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{device_id}")
 
