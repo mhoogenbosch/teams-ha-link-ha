@@ -193,6 +193,68 @@
           "pc_is_back": "De pc heeft zijn info opnieuw gestuurd, dus Teams HA Link staat er weer op. De integratie-vermelding is niet verwijderd."
         }
       }
+    },
+    "migrate_entities": {
+      "title": "Entiteiten van {title} naar deze integratie verplaatsen",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Entiteiten van {title} naar deze integratie verplaatsen",
+            "description": "`{title}` kan in Home Assistant één apparaat worden in plaats van twee: de entiteiten horen dan bij deze integratie in plaats van bij MQTT.\n\n**Maak eerst een back-up van Home Assistant.**\n\nAls je op **Verzenden** klikt, vraagt Home Assistant de app om MQTT-discovery uit te zetten. **Ga meteen naar de pc en klik op Toestaan** in de melding: die wacht ongeveer 25 seconden. Na een weigering, of zonder antwoord op tijd, vraagt de app 10 minuten niets meer.\n\nEr verandert niets tot je op Verzenden klikt."
+          }
+        },
+        "progress": {
+          "wait_for_pc": "Ga nu naar `{title}` en klik op **Toestaan** in de melding van Teams HA Link. Die wacht ongeveer 25 seconden."
+        },
+        "error": {
+          "not_supported": "De app op deze pc kan MQTT-discovery niet vanuit Home Assistant uitzetten. Werk eerst de app bij.",
+          "no_state": "Home Assistant heeft de instellingen van de app nog niet gezien. Zorg dat de app draait en verbonden is en probeer het opnieuw.",
+          "no_answer": "De app gaf geen antwoord. Zorg dat hij draait en met de broker verbonden is en probeer het opnieuw.",
+          "remote_disabled": "De app laat Home Assistant zijn instellingen niet wijzigen. Zet in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan en probeer het opnieuw.",
+          "busy": "Er staat op de pc nog een andere vraag open. Beantwoord die of wacht een halve minuut en probeer het opnieuw.",
+          "declined": "De wijziging is op de pc geweigerd, weggeklikt of niet op tijd beantwoord. Daarna vraagt de app 10 minuten niets, en na drie keer pas weer na een herstart.",
+          "stale": "De instellingen van de app veranderden tijdens het vragen. Probeer het opnieuw.",
+          "not_allowed": "De app laat Home Assistant deze instelling niet wijzigen.",
+          "invalid": "De app weigerde het verzoek als ongeldig. Werk deze integratie en de app bij en probeer het opnieuw.",
+          "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw."
+        },
+        "abort": {
+          "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is."
+        }
+      }
+    },
+    "discovery_back_on": {
+      "title": "MQTT-discovery staat weer aan voor {title}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "MQTT-discovery staat weer aan voor {title}",
+            "description": "De app op `{title}` publiceert zijn MQTT-discovery weer: die is in de app weer aangezet. Home Assistant heeft de entiteiten van de pc nu dubbel, die van deze integratie en MQTT-entiteiten ernaast. Deze integratie respecteert die keuze en zet het nooit zelf weer uit.\n\nWil je terug naar één apparaat, klik dan op **Verzenden**: Home Assistant vraagt de app om MQTT-discovery uit te zetten. **Ga meteen naar de pc en klik op Toestaan** in de melding, binnen ongeveer 25 seconden. Wil je beide houden, negeer dan deze melding."
+          }
+        },
+        "progress": {
+          "wait_for_pc": "Ga nu naar `{title}` en klik op **Toestaan** in de melding van Teams HA Link. Die wacht ongeveer 25 seconden."
+        },
+        "error": {
+          "not_supported": "De app op deze pc kan MQTT-discovery niet vanuit Home Assistant uitzetten. Werk eerst de app bij.",
+          "no_state": "Home Assistant heeft de instellingen van de app nog niet gezien. Zorg dat de app draait en verbonden is en probeer het opnieuw.",
+          "no_answer": "De app gaf geen antwoord. Zorg dat hij draait en met de broker verbonden is en probeer het opnieuw.",
+          "remote_disabled": "De app laat Home Assistant zijn instellingen niet wijzigen. Zet in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan en probeer het opnieuw.",
+          "busy": "Er staat op de pc nog een andere vraag open. Beantwoord die of wacht een halve minuut en probeer het opnieuw.",
+          "declined": "De wijziging is op de pc geweigerd, weggeklikt of niet op tijd beantwoord. Daarna vraagt de app 10 minuten niets, en na drie keer pas weer na een herstart.",
+          "stale": "De instellingen van de app veranderden tijdens het vragen. Probeer het opnieuw.",
+          "not_allowed": "De app laat Home Assistant deze instelling niet wijzigen.",
+          "invalid": "De app weigerde het verzoek als ongeldig. Werk deze integratie en de app bij en probeer het opnieuw.",
+          "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw."
+        },
+        "abort": {
+          "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is."
+        }
+      }
+    },
+    "remote_settings_disabled": {
+      "title": "Home Assistant mag de instellingen van {title} niet wijzigen",
+      "description": "De app op `{title}` laat Home Assistant zijn instellingen niet wijzigen, dus de entiteiten kunnen niet naar deze integratie. Zet daarvoor in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan. Tot dan blijft alles via MQTT werken."
     }
   },
   "device_automation": {

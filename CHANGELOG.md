@@ -13,6 +13,17 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   *NL: Voorbereiding op één apparaat per pc: de integratie kan de entiteiten van de app
   nu zelf aanmaken; dit wordt pas actief na de migratie die in een later deel volgt.*
 
+- Groundwork for the migration (#23): the integration now reads the app's managed
+  settings (`settings/state`) and can ask the app to turn its MQTT discovery off, only
+  after a click in a repair and with the user's Allow on the PC. It handles every answer
+  of the app (pending, busy, stale once more, declined, remote management off, not
+  allowed) and acts on a yes only once the app's settings show it. The repairs "Migrate
+  now", "Home Assistant may not change the settings" and "MQTT discovery is back on" are
+  ready in English and Dutch; they appear only once the migration itself is there.
+  *NL: Voorbereiding op de migratie: de integratie leest de beheerde instellingen van de
+  app en kan, alleen na een klik in een melding en met Toestaan op de pc, vragen om
+  MQTT-discovery uit te zetten. De meldingen verschijnen pas als de migratie er is.*
+
 ## v0.1.2 - 2026-12-20
 
 ### New

@@ -53,6 +53,15 @@ RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
 ISSUE_OUTDATED: Final = "app_outdated"
 ISSUE_PROTOCOL: Final = "unsupported_protocol"
 ISSUE_PC_REMOVED: Final = "pc_removed"
+# Managed settings (#23 part B). "Migrate now": the user asks the app to turn its MQTT
+# discovery off. "Remote settings off": the user turned remote management off in the app.
+# "Discovery back on": a migrated PC whose app publishes its discovery again.
+ISSUE_MIGRATE: Final = "migrate_entities"
+ISSUE_REMOTE_DISABLED: Final = "remote_settings_disabled"
+ISSUE_DISCOVERY_BACK_ON: Final = "discovery_back_on"
+# Off until the migration itself exists (#23 part C): turning the app's discovery off
+# without it would leave the PC without entities. Part C turns this on.
+MIGRATION_OFFERED: Final = False
 # Seconds without real info after a clear before the "PC removed" repair appears. A
 # change of only the discovery prefix in the app clears and then republishes the info.
 PC_REMOVED_DELAY: Final = 45
