@@ -116,18 +116,29 @@ remotely manageable.
 - `settings/state` is `{"revision", "remote_allowed", "ha_discovery"}`. `remote_allowed` is
   false when the user turned remote management off; requests then get `remote_disabled`.
 - **Every change is confirmed on the PC.** The app shows a notification (`duration="long"`,
-  no reminder) with Allow / Decline / Don't ask again (2 minutes), one question at a time.
+  no reminder) with Allow / Decline / Don't ask again, one question at a time. The question
+  waits about 25 seconds, as long as the banner: a click from the notification centre may
+  not reach the app, so a later click must not count as a refusal.
   - It answers `pending` at once. `pending` means: this request is being asked and gets a
     final answer.
-  - Another request while a question is open gets **`busy`** and no later answer.
+  - Another request while a question is open gets **`busy`** and no later answer. The
+    integration learns that the open question is over from the final answer to the first
+    request, or from a change of `settings/state`.
   - After Allow it answers `ok: true` with the new revision.
-  - Decline, closing the notification or the timeout give `declined`.
+  - Decline, closing the notification (the X) or the timeout give `declined`.
+  - A click on the notification itself (not on a button) is not a refusal: the question
+    ends as `declined` without counting for the cool-down or the limit. The same holds when
+    the app quits while a question is open.
   - **Don't ask again** gives `declined` and turns remote management off
     (`remote_allowed: false` in the state).
-  - **Cool-down:** after a declined or unanswered question, every request is `declined` at
-    once, without a notification, for 10 minutes. After 3 declined or unanswered questions
-    the app asks nothing more until it restarts (or the user turns remote management on
-    again). This protects the user against a stream of questions (prompt fatigue).
+  - **Cool-down:** after a question that was declined, closed with the X or not answered,
+    every valid change is `declined` at once, without a notification, for 10 minutes.
+    Invalid requests still get their field errors, and a request that changes nothing still
+    gets `ok`. After 3 such questions (Decline, X and time-outs all count; a click on the
+    notification itself and quitting the app do not) the app asks nothing more until it
+    restarts, or until the user turns "Home Assistant may turn MQTT discovery on or off" off
+    and on again in the app's window. This protects the user against a stream of questions
+    (prompt fatigue).
   - A change of MQTT discovery or of remote management in the app's window closes an open
     question at once: `revision: stale` or `request: remote_disabled`.
 - A request is applied completely or not at all, and only at the current `revision`, which
@@ -162,7 +173,7 @@ richer:
 
 | Topic | Direction | Retained | Payload |
 |---|---|---|---|
-| `teamshalink/<id>/meeting` | app → HA | yes | `{"since": "<ISO time>", "camera": bool, "muted": bool}` while in a meeting, empty when not |
+| `teamshalink/<id>/meeting` | app → HA | yes | `{"since": "<ISO time>", "camera": bool \| null, "muted": bool \| null}` while in a meeting, empty when not |
 
 With it, Assist can say how long a meeting has been going on.
 
