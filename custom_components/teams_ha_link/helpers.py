@@ -53,13 +53,17 @@ def mqtt_unique_id(device_id: str, key: str) -> str:
     return f"{DEVICE_IDENTIFIER_PREFIX}{device_id}_{key}"
 
 
-def mqtt_entity_id(
+def app_entity_id(
     hass: HomeAssistant, platform_domain: str, device_id: str, key: str
 ) -> str | None:
-    """Return the current entity_id of one of the app's MQTT entities, or None.
+    """Return the current entity_id of one of the app's entities, or None.
 
-    Looked up by unique_id, so it keeps working after the user renames the entity.
+    This integration's own entity first (a migrated PC, #23), else the MQTT Discovery
+    entity. Looked up by unique_id, so it keeps working after the user renames it.
     """
-    return er.async_get(hass).async_get_entity_id(
+    ent_reg = er.async_get(hass)
+    return ent_reg.async_get_entity_id(
+        platform_domain, DOMAIN, f"{DOMAIN}_{device_id}_{key}"
+    ) or ent_reg.async_get_entity_id(
         platform_domain, MQTT_DOMAIN, mqtt_unique_id(device_id, key)
     )

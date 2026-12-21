@@ -42,6 +42,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
 from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, TITLE, info_payload, release
+from .helpers import add_mqtt_device
 
 BASE = f"teamshalink/{DEVICE_ID}/settings"
 CAPS = ["in_meeting", "managed_settings", "ha_discovery_setting"]
@@ -398,14 +399,15 @@ async def test_state_messages(
 # Repairs.
 
 
-async def test_no_migration_repair_until_part_c(
+async def test_no_migration_repair_with_the_gate_off(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
     aioclient_mock: AiohttpClientMocker,
     pc_entry: MockConfigEntry,
 ) -> None:
-    """Turning discovery off without the migration would leave no entities."""
-    await _setup(hass, pc_entry, aioclient_mock, settings=state())
+    """The gate (on since part C) still hides the migration repairs when off."""
+    with patch("custom_components.teams_ha_link.issues.MIGRATION_OFFERED", False):
+        await _setup(hass, pc_entry, aioclient_mock, settings=state())
     issues = ir.async_get(hass)
     assert issues.async_get_issue(DOMAIN, MIGRATE) is None
     assert issues.async_get_issue(DOMAIN, REMOTE) is None
@@ -425,6 +427,8 @@ async def test_migration_repairs_follow_the_state(
     pc_entry: MockConfigEntry,
 ) -> None:
     issues = ir.async_get(hass)
+    # MQTT entities exist, so discovery off below does not make the PC owned.
+    add_mqtt_device(hass)
     await _setup(hass, pc_entry, aioclient_mock, settings=state())
     issue = issues.async_get_issue(DOMAIN, MIGRATE)
     assert issue is not None
@@ -528,7 +532,7 @@ async def test_fix_flow_asks_only_after_submit(
     step = await _start_fix(client, MIGRATE)
     assert step["type"] == "form"
     assert step["step_id"] == "confirm"
-    assert step["description_placeholders"] == {"title": TITLE}
+    assert step["description_placeholders"] == {"title": TITLE, "automations": "-"}
     assert app.requests == []
 
     # First try: declined on the PC. The form comes back with the reason.
@@ -541,7 +545,7 @@ async def test_fix_flow_asks_only_after_submit(
     step = await resp.json()
     assert step["type"] == "progress"
     assert step["progress_action"] == "wait_for_pc"
-    assert step["description_placeholders"] == {"title": TITLE}
+    assert step["description_placeholders"] == {"title": TITLE, "automations": "-"}
     await _wait_for(hass, settings)
     resp = await client.get(f"/api/repairs/issues/fix/{flow_id}")
     step = await resp.json()
@@ -690,8 +694,9 @@ async def test_quick_clicks_after_declined_ask_nothing(
 
 
 async def test_fix_flow_is_gated(hass: HomeAssistant) -> None:
-    """Before the migration exists the flow refuses, even if an issue were there."""
-    flow = await async_create_fix_flow(hass, MIGRATE, {"entry_id": "x"})
+    """With the gate off the flow refuses, even if an issue were there."""
+    with patch("custom_components.teams_ha_link.issues.MIGRATION_OFFERED", False):
+        flow = await async_create_fix_flow(hass, MIGRATE, {"entry_id": "x"})
     flow.hass = hass
     flow.handler = DOMAIN
     flow.issue_id = MIGRATE

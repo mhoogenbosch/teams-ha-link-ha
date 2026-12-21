@@ -22,6 +22,8 @@ DEVICE_IDENTIFIER_PREFIX: Final = "teamshalink_"
 # Facts of this integration's companion device (one per PC).
 MANUFACTURER: Final = "Teams HA Link"
 COMPANION_MODEL: Final = "Home Assistant companion"
+# The model of the PC's only device once this integration owns its entities (#23).
+APP_MODEL: Final = "Windows tray app"
 
 # Config entry data.
 CONF_DEVICE_ID: Final = "device_id"
@@ -59,9 +61,9 @@ ISSUE_PC_REMOVED: Final = "pc_removed"
 ISSUE_MIGRATE: Final = "migrate_entities"
 ISSUE_REMOTE_DISABLED: Final = "remote_settings_disabled"
 ISSUE_DISCOVERY_BACK_ON: Final = "discovery_back_on"
-# Off until the migration itself exists (#23 part C): turning the app's discovery off
-# without it would leave the PC without entities. Part C turns this on.
-MIGRATION_OFFERED: Final = False
+# On since the migration itself exists (#23 part C). Was off in part B: turning the app's
+# discovery off without the migration would have left the PC without entities.
+MIGRATION_OFFERED: Final = True
 # Seconds without real info after a clear before the "PC removed" repair appears. A
 # change of only the discovery prefix in the app clears and then republishes the info.
 PC_REMOVED_DELAY: Final = 45

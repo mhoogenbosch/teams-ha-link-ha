@@ -23,6 +23,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 
 from .const import (
+    APP_MODEL,
     COMPANION_MODEL,
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
@@ -45,7 +46,8 @@ from .issues import (
     async_update_settings_issues,
     info_shows_pc_is_back,
 )
-from .managed import ManagedSettings
+from .managed import ManagedSettings, async_ask_discovery_on
+from .migration import PcMigration, async_get_migration_store
 from .models import AppInfo, parse_info
 from .seen import async_remember_info
 
@@ -67,6 +69,8 @@ class PcData:
     platforms: list[Platform] = field(default_factory=list)
     # The app's managed settings (#23 part B); None only outside a loaded entry.
     settings: ManagedSettings | None = None
+    # The migration from MQTT discovery (#23 part C); None only outside a loaded entry.
+    migration: PcMigration | None = None
     _listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @callback
@@ -121,15 +125,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     entry.runtime_data = data
 
     # Our own companion device, linked to the device MQTT Discovery created (a device
-    # can only belong to one config entry). See helpers.py.
+    # can only belong to one config entry). See helpers.py. Once this integration owns
+    # the entities it is the only device of the PC, and it keeps its id.
     dev_reg = dr.async_get(hass)
-    mqtt_device = find_mqtt_device(hass, device_id)
+    mqtt_device = None if owns_entities else find_mqtt_device(hass, device_id)
     companion = dev_reg.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={companion_device_identifier(device_id)},
         manufacturer=MANUFACTURER,
-        model=COMPANION_MODEL,
-        translation_key="companion",
+        model=APP_MODEL if owns_entities else COMPANION_MODEL,
+        translation_key="pc" if owns_entities else "companion",
         translation_placeholders={"title": entry.title},
         via_device_id=mqtt_device.id if mqtt_device else None,
     )
@@ -138,6 +143,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     def device_registry_updated(
         event: Event[dr.EventDeviceRegistryUpdatedData],
     ) -> None:
+        if data.owns_entities:
+            # Discovery turned back on in the app: no link to its duplicate device.
+            return
         if (mqtt_dev := find_mqtt_device(hass, device_id)) is None:
             return
         current = dev_reg.async_get(companion.id)
@@ -217,6 +225,9 @@ async def _async_setup_settings(
 ) -> None:
     """Listen to the app's managed settings and keep their repairs up to date (#23)."""
     settings = data.settings = ManagedSettings(hass, data.device_id)
+    migration = data.migration = PcMigration(
+        hass, entry, data, await async_get_migration_store(hass)
+    )
 
     @callback
     def update_settings_issues() -> None:
@@ -228,8 +239,17 @@ async def _async_setup_settings(
             state=settings.state,
         )
 
+    @callback
+    def resume_migration() -> None:
+        if not data.owns_entities:
+            entry.async_create_background_task(
+                hass, migration.async_resume(), f"{DOMAIN} migration {data.device_id}"
+            )
+
     entry.async_on_unload(data.async_add_listener(update_settings_issues))
     entry.async_on_unload(settings.async_add_listener(update_settings_issues))
+    entry.async_on_unload(data.async_add_listener(resume_migration))
+    entry.async_on_unload(settings.async_add_listener(resume_migration))
     entry.async_on_unload(await settings.async_subscribe())
 
 
@@ -305,3 +325,11 @@ async def async_remove_entry(
         async_remember_info(hass, entry.data[CONF_DEVICE_ID], None)
         async_delete_pc_removed_issue(hass, entry.data[CONF_DEVICE_ID])
         async_delete_settings_issues(hass, entry.data[CONF_DEVICE_ID])
+        if entry.data.get(CONF_OWNS_ENTITIES):
+            # Choice 4 of #23: ask the app to publish its MQTT discovery again, so the
+            # PC does not end up without entities. The user allows it on the PC; if
+            # not, it can be turned back on in the app's window (see README).
+            hass.async_create_background_task(
+                async_ask_discovery_on(hass, entry.data[CONF_DEVICE_ID]),
+                f"{DOMAIN} discovery back on {entry.data[CONF_DEVICE_ID]}",
+            )

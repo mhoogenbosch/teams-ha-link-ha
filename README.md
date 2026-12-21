@@ -59,6 +59,41 @@ the app's MQTT device ("connected via"). Its device page shows the app version a
 software version and the architecture as the hardware version. The app's own entities
 stay on the MQTT device.
 
+### One device per PC (migration)
+
+With an app that supports it (protocol 2, managed settings), the integration can own the
+PC's entities itself, so the PC becomes **one device** under Teams HA Link instead of an
+MQTT device plus a companion device.
+
+- **Only on your click.** A repair "Move the entities of *PC* to this integration" appears.
+  Nothing changes until you click **Submit** there. Make a backup of Home Assistant first.
+- **Allow it on the PC.** Home Assistant then asks the app to turn its MQTT discovery
+  off. Go to the PC right away and click **Allow** in the notification; it waits about 25
+  seconds. After a refusal, or no answer in time, the app asks nothing for 10 minutes;
+  after three refusals not until it restarts, or until you turn *Home Assistant may turn
+  MQTT discovery on or off* off and on again in the app's window.
+- **What stays the same.** Every entity keeps its entity_id and its registry entry, so
+  history, long-term statistics, dashboards, and automations on the entities keep
+  working. Names, icons, areas, labels, categories, aliases, voice assistant exposure,
+  display precision, and entities you disabled or hid stay as they were. The companion
+  device becomes the PC's device and keeps its id; it takes over the area, name and labels
+  of the MQTT device.
+- **What changes.** The MQTT device goes away. **Automations and scripts with a device
+  trigger, condition or action on that old MQTT device stop working**; the repair lists
+  the ones it finds. Pick the PC's device (or its entities) again in those. Entity names
+  you did not change follow the integration's translations (for example Dutch).
+- An interrupted migration (a restart in between) finishes on the next start.
+- A PC whose app has MQTT discovery already off (and no MQTT entities) gets its entities
+  from this integration right away.
+- No migration is offered while the app lists entities this version does not know:
+  update the integration first, or they would be lost.
+- **Back to MQTT.** If MQTT discovery is turned back on in the app, the PC has its
+  entities twice; a repair explains it and offers to ask the app again. Removing the PC's
+  integration entry asks the app to turn MQTT discovery back on (allow it on the PC), so
+  the PC does not end up without entities; otherwise turn it on in the app's window.
+- **Unknown values.** An entity of this integration shows `unknown` for a value it cannot
+  read. The app's MQTT binary sensors kept their previous state in that case.
+
 ## Requirements
 
 - Home Assistant 2026.10 or newer, with the MQTT integration set up.

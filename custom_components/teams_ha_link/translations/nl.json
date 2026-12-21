@@ -200,7 +200,7 @@
         "step": {
           "confirm": {
             "title": "Entiteiten van {title} naar deze integratie verplaatsen",
-            "description": "`{title}` kan in Home Assistant één apparaat worden in plaats van twee: de entiteiten horen dan bij deze integratie in plaats van bij MQTT.\n\n**Maak eerst een back-up van Home Assistant.**\n\nAls je op **Verzenden** klikt, vraagt Home Assistant de app om MQTT-discovery uit te zetten. **Ga meteen naar de pc en klik op Toestaan** in de melding: die wacht ongeveer 25 seconden. Na een weigering, of zonder antwoord op tijd, vraagt de app 10 minuten niets meer.\n\nEr verandert niets tot je op Verzenden klikt."
+            "description": "`{title}` kan in Home Assistant één apparaat worden in plaats van twee: de entiteiten horen dan bij deze integratie in plaats van bij MQTT.\n\n**Maak eerst een back-up van Home Assistant.**\n\nAls je op **Verzenden** klikt, vraagt Home Assistant de app om MQTT-discovery uit te zetten. **Ga meteen naar de pc en klik op Toestaan** in de melding: die wacht ongeveer 25 seconden. Na een weigering, of zonder antwoord op tijd, vraagt de app 10 minuten niets meer.\n\n**Automations en scripts met een apparaat-trigger, -conditie of -actie op het oude MQTT-apparaat** werken daarna niet meer, omdat dat apparaat verdwijnt; dit apparaat houdt zijn id en de entiteiten houden hun id's. Controleer deze na de migratie:\n{automations}\n\nEr verandert niets tot je op Verzenden klikt."
           }
         },
         "progress": {
@@ -290,6 +290,9 @@
   "device": {
     "companion": {
       "name": "{title} companion"
+    },
+    "pc": {
+      "name": "{title}"
     }
   }
 }
