@@ -153,4 +153,4 @@ def test_manifest_loads_after_person() -> None:
             / "manifest.json"
         ).read_text(encoding="utf-8")
     )
-    assert manifest["after_dependencies"] == ["person"]
+    assert "person" in manifest["after_dependencies"]

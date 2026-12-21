@@ -24,6 +24,22 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   app en kan, alleen na een klik in een melding en met Toestaan op de pc, vragen om
   MQTT-discovery uit te zetten. De meldingen verschijnen pas als de migratie er is.*
 
+- One device per PC (#23): after a click in the repair "Move the entities of this PC"
+  and Allow on the PC, the PC's entities move from MQTT to this integration. Each entity
+  keeps its entity_id and registry entry, so history, statistics, dashboards, automations
+  on the entities and all your settings stay. The companion device becomes the PC's only
+  device and takes over area, name and labels of the MQTT device. Automations with a
+  device trigger, condition or action on the old MQTT device must be pointed at the new
+  device; the repair lists them. An interrupted migration finishes on the next start.
+  Removing a migrated PC asks the app to turn MQTT discovery back on. Note: an
+  unreadable value is `unknown` here, where the app's MQTT binary sensors kept their
+  previous state.
+  *NL: Eén apparaat per pc: na een klik in de melding en Toestaan op de pc verhuizen de
+  entiteiten van MQTT naar deze integratie, met behoud van entity_id's, geschiedenis,
+  statistiek en instellingen. Automations met een apparaat-trigger op het oude
+  MQTT-apparaat moet je omzetten; de melding noemt ze. Een onleesbare waarde is hier
+  `unknown`, waar de MQTT-binary sensors van de app hun vorige stand hielden.*
+
 ## v0.1.2 - 2026-12-20
 
 ### New

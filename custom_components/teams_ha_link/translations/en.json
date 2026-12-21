@@ -200,7 +200,7 @@
         "step": {
           "confirm": {
             "title": "Move the entities of {title} to this integration",
-            "description": "`{title}` can become one device in Home Assistant instead of two: its entities then belong to this integration instead of to MQTT.\n\n**Make a backup of Home Assistant first.**\n\nWhen you click **Submit**, Home Assistant asks the app to turn its MQTT discovery off. **Go to the PC right away and click Allow** in the notification: it waits about 25 seconds. A refusal, or no answer in time, stops the app from asking again for 10 minutes.\n\nNothing changes until you click Submit."
+            "description": "`{title}` can become one device in Home Assistant instead of two: its entities then belong to this integration instead of to MQTT.\n\n**Make a backup of Home Assistant first.**\n\nWhen you click **Submit**, Home Assistant asks the app to turn its MQTT discovery off. **Go to the PC right away and click Allow** in the notification: it waits about 25 seconds. A refusal, or no answer in time, stops the app from asking again for 10 minutes.\n\n**Automations and scripts with a device trigger, condition or action on the old MQTT device** stop working, because that device goes away; this device keeps its id, and the entities keep their ids. Check these after the migration:\n{automations}\n\nNothing changes until you click Submit."
           }
         },
         "progress": {
@@ -290,6 +290,9 @@
   "device": {
     "companion": {
       "name": "{title} companion"
+    },
+    "pc": {
+      "name": "{title}"
     }
   }
 }

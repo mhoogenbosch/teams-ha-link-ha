@@ -38,7 +38,7 @@ from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, KEY_IN_MEETING, KEY_TEAMS_MIC_MUTED, KEY_VIDEO_ON
-from .helpers import app_device_id_for_ha_device, mqtt_entity_id
+from .helpers import app_device_id_for_ha_device, app_entity_id
 
 # trigger type -> (entity key, from state, to state)
 TRIGGERS: Final[dict[str, tuple[str, str, str]]] = {
@@ -61,7 +61,7 @@ def _entity_for(
     device_id = app_device_id_for_ha_device(hass, ha_device_id)
     if device_id is None:
         return None
-    return mqtt_entity_id(hass, "binary_sensor", device_id, TRIGGERS[trigger_type][0])
+    return app_entity_id(hass, "binary_sensor", device_id, TRIGGERS[trigger_type][0])
 
 
 async def async_validate_trigger_config(

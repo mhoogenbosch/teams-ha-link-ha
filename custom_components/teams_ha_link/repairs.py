@@ -17,10 +17,11 @@ from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
-from . import issues
+from . import PcData, issues
 from .const import ISSUE_DISCOVERY_BACK_ON, ISSUE_MIGRATE, ISSUE_PC_REMOVED
 from .issues import info_shows_pc_is_back
 from .managed import ManagedSettings, Outcome
+from .migration import automations_using_mqtt_device
 from .seen import async_seen_infos
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,10 +81,15 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
     can try again later; nothing is asked again without a click.
     """
 
-    def __init__(self, entry_id: str | None, *, offered: bool) -> None:
-        """Initialise the flow for one PC entry."""
+    def __init__(self, entry_id: str | None, *, offered: bool, migrate: bool) -> None:
+        """Initialise the flow for one PC entry.
+
+        `migrate`: "Migrate now" (ask, then move the entities). Otherwise "Discovery
+        back on" on a migrated PC: only ask the app again.
+        """
         self._entry_id = entry_id
         self._offered = offered
+        self._migrate = migrate
         self._task: asyncio.Task[Outcome] | None = None
         self._error: Outcome | None = None
         self._title = "?"
@@ -121,8 +127,14 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
             settings = self._settings()
             if settings is None:
                 return self.async_abort(reason="pc_not_loaded")
+            data = self._data()
+            request = (
+                data.migration.async_migrate()
+                if self._migrate and data is not None and data.migration is not None
+                else settings.async_request_discovery_off()
+            )
             self._task = self.hass.async_create_background_task(
-                settings.async_request_discovery_off(),
+                request,
                 f"teams_ha_link ha_discovery off {settings.device_id}",
             )
             # Always show the progress first, also when the task is already done (an
@@ -160,18 +172,37 @@ class AskDiscoveryOffRepairFlow(RepairsFlow):
         return self.async_create_entry(data={})
 
     def _placeholders(self) -> dict[str, str]:
-        """Return the PC's title, also once the issue itself is gone."""
+        """Return the PC's title, also once the issue itself is gone.
+
+        For "Migrate now" also the automations and scripts that use the app's MQTT
+        device, which goes away (read only).
+        """
         issue = ir.async_get(self.hass).async_get_issue(self.handler, self.issue_id)
         if issue is not None and issue.translation_placeholders:
             self._title = issue.translation_placeholders.get("title", self._title)
-        return {"title": self._title}
+        placeholders = {"title": self._title}
+        if self._migrate:
+            data = self._data()
+            using = (
+                automations_using_mqtt_device(self.hass, data.device_id)
+                if data is not None
+                else []
+            )
+            placeholders["automations"] = (
+                "\n".join(f"- `{entity_id}`" for entity_id in using) if using else "-"
+            )
+        return placeholders
 
-    def _settings(self) -> ManagedSettings | None:
+    def _data(self) -> PcData | None:
         if self._entry_id is None:
             return None
         entry = self.hass.config_entries.async_get_entry(self._entry_id)
         data = getattr(entry, "runtime_data", None) if entry else None
-        return getattr(data, "settings", None)
+        return data if isinstance(data, PcData) else None
+
+    def _settings(self) -> ManagedSettings | None:
+        data = self._data()
+        return data.settings if data is not None else None
 
 
 async def async_create_fix_flow(
@@ -183,5 +214,6 @@ async def async_create_fix_flow(
         return AskDiscoveryOffRepairFlow(
             entry_id if isinstance(entry_id, str) else None,
             offered=issues.MIGRATION_OFFERED,
+            migrate=issue_id.startswith(f"{ISSUE_MIGRATE}_"),
         )
     return RemovePcRepairFlow()

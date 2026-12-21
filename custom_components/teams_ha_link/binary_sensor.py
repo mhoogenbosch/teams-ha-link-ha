@@ -18,7 +18,7 @@ from . import PcData, TeamsHaLinkConfigEntry, is_person_entry
 from .const import CONF_DEVICES, CONF_PERSON, KEY_IN_MEETING
 from .entities import AppEntity, parse_on_off
 from .entity import AppEntityBase, async_setup_app_entities
-from .helpers import mqtt_entity_id, mqtt_unique_id
+from .helpers import app_entity_id, mqtt_unique_id
 
 PARALLEL_UPDATES = 0
 
@@ -105,7 +105,7 @@ class InMeetingOnAnyDevice(BinarySensorEntity):
         yet starts counting as soon as its sensor appears.
         """
         return [
-            mqtt_entity_id(self.hass, "binary_sensor", device_id, KEY_IN_MEETING)
+            app_entity_id(self.hass, "binary_sensor", device_id, KEY_IN_MEETING)
             or f"binary_sensor.{mqtt_unique_id(device_id, KEY_IN_MEETING)}"
             for device_id in self._devices
         ]

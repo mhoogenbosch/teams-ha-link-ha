@@ -325,6 +325,20 @@ class ManagedSettings:
         async with self._lock:
             return await self._async_request(False)
 
+    async def async_request_discovery_on_for_removal(self) -> Outcome:
+        """Ask the app to turn its MQTT discovery back on; only for a removed entry.
+
+        The one exception to "off only": removing the config entry of a migrated PC
+        (#23, choice 4), so the PC does not end up without entities. Waits for the
+        retained state first, because the client was just created.
+        """
+        if not await self._async_wait_for_state(lambda s: True):
+            return Outcome.NO_STATE
+        if self._lock.locked():
+            return Outcome.BUSY
+        async with self._lock:
+            return await self._async_request(True)
+
     async def _async_request(self, value: bool) -> Outcome:
         now = self.hass.loop.time()
         if self._busy_until is not None and now < self._busy_until:
@@ -442,3 +456,26 @@ class ManagedSettings:
         finally:
             self._state_waiters.remove(waiter)
         return True
+
+
+async def async_ask_discovery_on(hass: HomeAssistant, device_id: str) -> Outcome:
+    """Ask the app to publish its MQTT discovery again, after removing a migrated PC.
+
+    Only when the user removes the config entry of a migrated PC (#23, choice 4).
+
+    The entry is already unloaded, so a short-lived client reads the retained state
+    first. The answer only matters for the log: the entry is gone either way.
+    """
+    client = ManagedSettings(hass, device_id)
+    try:
+        remove = await client.async_subscribe()
+    except HomeAssistantError:
+        return Outcome.NOT_CONNECTED
+    try:
+        outcome = await client.async_request_discovery_on_for_removal()
+    finally:
+        remove()
+    _LOGGER.info(
+        "Asked the app on %s to turn MQTT discovery back on: %s", device_id, outcome
+    )
+    return outcome

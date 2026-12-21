@@ -27,6 +27,7 @@ from .const import (
     PC_REMOVED_DELAY,
     SUPPORTED_PROTOCOL,
 )
+from .entities import unknown_features
 from .github import LatestRelease
 from .managed import SettingsState, supports_managed_discovery
 from .models import AppInfo, is_outdated_by_minor
@@ -249,6 +250,8 @@ def async_update_settings_issues(
     elif (
         MIGRATION_OFFERED
         and supports_managed_discovery(info.features)
+        # A newer app's unknown entities would be lost: update this integration first.
+        and not unknown_features(info.features)
         and state.ha_discovery
     ):
         wanted = ISSUE_MIGRATE if state.remote_allowed else ISSUE_REMOTE_DISABLED
