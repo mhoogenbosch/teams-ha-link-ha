@@ -1,7 +1,8 @@
 # Protocol 2 proposal
 
-Status: designed here, built in the app (mhoogenbosch/teams-ha-link #59: part 1 in #69,
-merged; parts 2–4 in #71, #72 and #73). Phase 1 of this integration (v0.1.2) uses only what
+Status: designed here, built in the Teams HA Link app release after v0.1.4 (app issue #59).
+The integration recognises it by the capabilities in `info.features`, not by a version
+number. Phase 1 of this integration (v0.1.2) uses only what
 the app's info protocol 1 publishes. Everything stays under the app's own namespace
 `teamshalink/<device_id>/…`, every inbound payload keeps a size limit and exact validation
 in the app, and the app still opens no ports and holds no Home Assistant token.
@@ -78,8 +79,12 @@ URL. The app decodes the image with a memory-safe decoder and runs nothing on a 
     cannot detect screen sharing, so it does not suppress then.
 - Answers without a shown toast are rate limited. `toast/result` is not retained, so an
   answer is lost while Home Assistant is offline.
-- A toast with buttons stays on screen until a click or the timeout. A click from the
-  notification centre may not reach the app; the answer is then `timeout`.
+- Every rich toast uses the long Windows duration (`duration="long"`, about 25 s as a
+  banner), also one with buttons. The app deliberately does not use `scenario="reminder"`:
+  that breaks through Do not disturb, also while presenting or sharing the screen. With Do
+  not disturb on, the toast goes straight to the notification centre. A click from the
+  notification centre may not reach the app, so the answer is then more often `timeout`.
+- A repeated `id` that is still waiting is `duplicate` also when the rate limit is reached.
 - **Privacy:** the picture also appears while the screen is shared, and possibly on the
   lock screen. The integration should advise (or offer) a check on `in_meeting` and
   `session_locked` before it sends a camera picture.
@@ -110,11 +115,21 @@ remotely manageable.
   - broker, credential and TLS settings.
 - `settings/state` is `{"revision", "remote_allowed", "ha_discovery"}`. `remote_allowed` is
   false when the user turned remote management off; requests then get `remote_disabled`.
-- **Every change is confirmed on the PC.** The app shows a notification with Allow /
-  Decline (2 minutes), one question at a time.
-  - It answers `pending` at once.
+- **Every change is confirmed on the PC.** The app shows a notification (`duration="long"`,
+  no reminder) with Allow / Decline / Don't ask again (2 minutes), one question at a time.
+  - It answers `pending` at once. `pending` means: this request is being asked and gets a
+    final answer.
+  - Another request while a question is open gets **`busy`** and no later answer.
   - After Allow it answers `ok: true` with the new revision.
   - Decline, closing the notification or the timeout give `declined`.
+  - **Don't ask again** gives `declined` and turns remote management off
+    (`remote_allowed: false` in the state).
+  - **Cool-down:** after a declined or unanswered question, every request is `declined` at
+    once, without a notification, for 10 minutes. After 3 declined or unanswered questions
+    the app asks nothing more until it restarts (or the user turns remote management on
+    again). This protects the user against a stream of questions (prompt fatigue).
+  - A change of MQTT discovery or of remote management in the app's window closes an open
+    question at once: `revision: stale` or `request: remote_disabled`.
 - A request is applied completely or not at all, and only at the current `revision`, which
   is checked again at Allow.
 - Reasons in `errors`:
@@ -123,11 +138,16 @@ remotely manageable.
   - `changes: invalid` (a key that is not a setting name);
   - `<field>: invalid` (wrong type);
   - `<field>: not_allowed`;
-  - `request: invalid`, `request: pending`, `request: declined`, `request: remote_disabled`.
+  - `request: invalid`, `request: pending`, `request: busy`, `request: declined`,
+    `request: remote_disabled`.
 - `revision` in the result is the current revision after the request.
 - **Agreement for this integration:**
   - It asks for `ha_discovery: false` only to take over the entities, and expects
     `pending` first.
+  - After `ok: true` it checks `settings/state` (`ha_discovery: false`) before it acts on
+    the change.
+  - After `declined` it does not ask again at once, and after `busy` it waits for the open
+    question to end. With `remote_allowed: false` it stops asking.
   - If the state later says `ha_discovery: true` (the user turned it back on in the app),
     the integration **respects** that: it shows a repair that explains the double entities.
   - It **never** turns it off again on its own.
@@ -148,8 +168,10 @@ With it, Assist can say how long a meeting has been going on.
 
 **As built** (capability `meeting`):
 
-- `since` is the wall-clock start in UTC (RFC 3339, whole seconds), fixed for the whole
-  meeting. The time since therefore includes sleep of the PC.
+- `since` is the wall-clock time in UTC (RFC 3339, whole seconds) at which the app
+  confirmed the meeting: a few seconds after the real start (the debounce of about 2 s plus
+  up to one sample interval). It is fixed for the whole meeting, so the time since then
+  includes sleep of the PC.
 - `camera` and `muted` are **nullable**: `null` while Teams does not show them.
 - The topic is empty outside a meeting and after a normal quit. After a crash or power loss
   the last message stays retained until the next connect. **`meeting` is therefore only
