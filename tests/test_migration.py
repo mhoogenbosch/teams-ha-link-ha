@@ -10,13 +10,13 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
     async_fire_time_changed,
 )
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
-from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.typing import MqttMockHAClient
 
 from custom_components.teams_ha_link import managed, migration
 from custom_components.teams_ha_link.const import (
@@ -33,6 +33,7 @@ from custom_components.teams_ha_link.managed import Outcome
 from custom_components.teams_ha_link.migration import (
     DATA_MOVED_HERE,
     RETRY_DELAY,
+    RETRY_DELAY_MAX,
     STEP_ASKING,
     STEP_MOVED,
     STEP_WAITING,
@@ -489,10 +490,13 @@ async def test_migration_keeps_everything(
     assert hass.states.get(minutes).attributes["unit_of_measurement"] == "min"
     assert ir.async_get(hass).async_get_issue(DOMAIN, MIGRATE) is None
     # MQTT itself removed its entities: nothing was removed here, nothing re-published.
+    # Since Home Assistant 2026.12 MQTT clears the discovery topic of a disabled entity
+    # it removes (the camera here) with an empty retained payload; the app had already
+    # cleared it. A config is never published.
     assert not [
         c
         for c in mqtt_mock.async_publish.call_args_list
-        if c.args[0].startswith("homeassistant/")
+        if c.args[0].startswith("homeassistant/") and c.args[1]
     ]
     await _forget_moved_record(hass, hass_storage)
 
@@ -991,6 +995,125 @@ async def test_error_during_the_move_keeps_every_id(
     assert _companion(hass).area_id == office.id
     # Discovery was already off: the second click asked nothing.
     assert len(app.requests) == 1
+
+
+# An entry that unloads or is removed stops its migration.
+
+
+def _assert_stopped(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Nothing moved, no record came back, and no retry runs."""
+    assert hass.config_entries.async_get_entry(entry.entry_id) is None
+    assert hass_storage[STORE_KEY]["data"] == {}
+    assert not er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert "Moving the entities" not in caplog.text
+    assert "continues by itself" not in caplog.text
+    assert "unknown config entry" not in caplog.text
+
+
+async def test_removing_the_entry_while_the_app_is_asked(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The user allows it on the PC, but removed the PC's entry meanwhile."""
+    await discover_app_entities(hass)
+    FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock)
+    pc_migration = pc_entry.runtime_data.migration
+    settings = pc_entry.runtime_data.settings
+    ask = settings.async_request_discovery_off
+
+    async def ask_then_remove() -> Outcome:
+        outcome = await ask()
+        assert await hass.config_entries.async_remove(pc_entry.entry_id)
+        return outcome
+
+    with patch.object(settings, "async_request_discovery_off", ask_then_remove):
+        assert await pc_migration.async_migrate() is Outcome.MIGRATION_INCOMPLETE
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=RETRY_DELAY_MAX * 2))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _assert_stopped(hass, pc_entry, hass_storage, caplog)
+    # The app's own discovery change is the user's; its MQTT entries stay deleted.
+    assert migration.deleted_mqtt_entities(hass, DEVICE_ID)
+
+
+async def test_removing_the_entry_while_waiting_for_mqtt(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Removed during the waits before the move: nothing is linked to the gone entry."""
+    await discover_app_entities(hass)
+    FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock)
+    pc_migration = pc_entry.runtime_data.migration
+
+    async def remove_meanwhile(record: dict[str, Any]) -> bool:
+        assert await hass.config_entries.async_remove(pc_entry.entry_id)
+        return True
+
+    with patch.object(pc_migration, "_async_wait_for_states_gone", remove_meanwhile):
+        assert await pc_migration.async_migrate() is Outcome.MIGRATION_INCOMPLETE
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=RETRY_DELAY_MAX * 2))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    _assert_stopped(hass, pc_entry, hass_storage, caplog)
+    # A stopped migration does not start again.
+    await pc_migration.async_resume()
+    _assert_stopped(hass, pc_entry, hass_storage, caplog)
+
+
+async def test_moved_record_is_saved_even_if_cancelled(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A cancel right after the move still saves the `moved` step."""
+    await discover_app_entities(hass)
+    FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock)
+    pc_migration = pc_entry.runtime_data.migration
+    store = pc_migration.store
+    save = store.async_set
+    saving = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_save(device_id: str, record: dict[str, Any] | None) -> None:
+        if migration.record_step(record) == STEP_MOVED:
+            saving.set()
+            await release.wait()
+        await save(device_id, record)
+
+    def saved_step() -> str | None:
+        return hass_storage[STORE_KEY]["data"].get(DEVICE_ID, {}).get("step")
+
+    with patch.object(store, "async_set", slow_save):
+        task = hass.async_create_task(pc_migration.async_migrate())
+        await saving.wait()
+        assert saved_step() == STEP_WAITING
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        release.set()
+        async with asyncio.timeout(5):
+            while saved_step() != STEP_MOVED:
+                await asyncio.sleep(0.01)
+    assert hass.config_entries.async_get_entry(pc_entry.entry_id).data[
+        CONF_OWNS_ENTITIES
+    ]
 
 
 # M1/M2: never a new entity_id, never removing live MQTT entities.

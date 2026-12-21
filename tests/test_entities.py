@@ -7,12 +7,9 @@ import logging
 from pathlib import Path
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_mqtt_message,
-)
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
-from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+from pytest_homeassistant.common import MockConfigEntry, async_fire_mqtt_message
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.typing import MqttMockHAClient
 
 from custom_components.teams_ha_link import PcData
 from custom_components.teams_ha_link.binary_sensor import AppBinarySensor
@@ -196,6 +193,12 @@ async def test_states_and_availability(
     assert hass.states.get(minutes).attributes["history"] == [
         {"date": "2030-01-07", "minutes": 42, "meetings": 2}
     ]
+    # The recorder skips the history; the state and its unit and state class stay.
+    state_info = hass.states.get(minutes).state_info
+    assert state_info is not None
+    assert "history" in state_info["unrecorded_attributes"]
+    assert "unit_of_measurement" not in state_info["unrecorded_attributes"]
+    assert "state_class" not in state_info["unrecorded_attributes"]
     assert hass.states.get(presence).state == "in_a_meeting"
     assert hass.states.get(last_valid).state == "2030-01-07T09:02:13+00:00"
     assert hass.states.get(since).state == STATE_UNKNOWN
