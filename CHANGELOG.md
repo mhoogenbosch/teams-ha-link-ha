@@ -2,7 +2,16 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.2.0 - 2026-12-21
+
+### Heads-up
+
+- Moving a PC's entities to this integration needs Teams HA Link app v0.2.0 or later on
+  that PC. With an older app nothing changes: its entities stay under MQTT and no repair
+  offers the move.
+  *NL: Het verhuizen van de entiteiten van een pc naar deze integratie vraagt Teams HA Link
+  app v0.2.0 of nieuwer op die pc. Met een oudere app verandert er niets: de entiteiten
+  blijven onder MQTT en er verschijnt geen repair.*
 
 ### New
 
