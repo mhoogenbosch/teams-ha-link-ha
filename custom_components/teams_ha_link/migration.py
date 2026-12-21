@@ -40,8 +40,10 @@ entry data) → `owned` (record removed). Every step can run again without dupli
   turned off in the app, a late answer, a restart) keeps its registry ids too.
 - Nothing is removed or moved while the app's discovery is on, or while MQTT entities of
   the PC exist again: the record stays and the migration continues once discovery is off.
-- `moved` stays until the entity registry has surely been saved (it saves with a delay),
-  so a crash right after the move repeats the move at the next start.
+- `moved` stays until a setup in a later process finds nothing left to move: only then
+  does the entity registry on disk surely have the move. It saves with a delay (10 s,
+  180 s while Home Assistant starts, postponed by every change), so a crash before that
+  repeats the move at the next start.
 """
 
 from __future__ import annotations
@@ -89,8 +91,8 @@ REMOVAL_TIMEOUT: Final = 30.0
 # available, so restoring it earlier would give `_2`.
 STATES_TIMEOUT: Final = 10.0
 STATES_POLL: Final = 0.1
-# Seconds a `moved` record is kept: well over the 10 s save delay of the entity registry.
-MOVED_RECORD_KEEP: Final = 60.0
+# PCs moved in this process: their `moved` record stays until a later process.
+DATA_MOVED_HERE: HassKey[set[str]] = HassKey(f"{DOMAIN}_moved_here")
 # Seconds before an interrupted migration is tried again; doubled each time, up to the max.
 RETRY_DELAY: Final = 60.0
 RETRY_DELAY_MAX: Final = 3600.0
@@ -197,30 +199,6 @@ def automations_using_mqtt_device(hass: HomeAssistant, device_id: str) -> list[s
     )
 
 
-@callback
-def async_schedule_moved_record_cleanup(
-    hass: HomeAssistant, store: MigrationStore, device_id: str
-) -> Callable[[], None]:
-    """Remove a `moved` record once the entity registry has surely been saved.
-
-    Planned at setup of the entry that reloads right after the move. A record left
-    behind by a stop or another reload is finished at the next setup (see __init__.py).
-    """
-
-    @callback
-    def cleanup(_now: Any) -> None:
-        if record_step(store.get(device_id)) == STEP_MOVED:
-            hass.async_create_background_task(
-                store.async_set(device_id, None),
-                f"{DOMAIN} migration done {device_id}",
-            )
-
-    # Not needed at shutdown: the next setup finishes the record.
-    return async_call_later(
-        hass, MOVED_RECORD_KEEP, HassJob(cleanup, cancel_on_shutdown=True)
-    )
-
-
 class PcMigration:
     """The migration of one PC; see the module docstring."""
 
@@ -319,10 +297,15 @@ class PcMigration:
             step = record_step(record)
             if step in (None, STEP_ASKING):
                 if state.ha_discovery:
-                    if record is not None:
-                        # Not allowed, or not (yet) answered: back to legacy. Turned
-                        # off later after all, the deleted entries are found again.
-                        await self.store.async_set(self.device_id, None)
+                    # Not allowed, or not (yet) answered: still legacy. An `asking`
+                    # record stays, with the device settings, in case Allow comes
+                    # after all; `_snapshot` refreshes it while the MQTT device exists.
+                    if record is not None and (
+                        find_mqtt_device(self.hass, self.device_id) is not None
+                    ):
+                        refreshed = self._snapshot(record)
+                        if refreshed != record:
+                            await self.store.async_set(self.device_id, refreshed)
                     return
                 # Discovery is off: the user allowed it, or turned it off in the app.
                 if not self.can_migrate():
@@ -407,6 +390,10 @@ class PcMigration:
         @callback
         def retry(_now: Any) -> None:
             self._cancel_retry = None
+            if self._lock.locked():
+                # A click is running; it may end without a move: plan again.
+                self._async_schedule_retry()
+                return
             self.entry.async_create_background_task(
                 self.hass, self.async_resume(), f"{DOMAIN} migration {self.device_id}"
             )
@@ -437,6 +424,7 @@ class PcMigration:
         self.hass.config_entries.async_update_entry(
             self.entry, data={**self.entry.data, CONF_OWNS_ENTITIES: True}
         )
+        self.hass.data.setdefault(DATA_MOVED_HERE, set()).add(self.device_id)
         await self.store.async_set(self.device_id, {**record, "step": STEP_MOVED})
         _LOGGER.info(
             "The entities of %s now belong to this integration", self.device_id
@@ -490,6 +478,22 @@ class PcMigration:
                 )
                 return False
             left = mqtt_entities(self.hass, self.device_id)
+            # Only entries nothing loads (no state, or the registry's restored one): a
+            # loaded MQTT entity still has its discovery config, and removing it here
+            # would also clear that config.
+            loaded = sorted(
+                entity_id
+                for entity_id in left.values()
+                if (state := self.hass.states.get(entity_id)) is not None
+                and not state.attributes.get("restored")
+            )
+            if loaded:
+                _LOGGER.warning(
+                    "MQTT entities %s of %s are still loaded; the migration waits",
+                    loaded,
+                    self.device_id,
+                )
+                return False
             _LOGGER.warning(
                 "MQTT did not remove %s of %s; removing them here",
                 sorted(left.values()),
@@ -536,21 +540,36 @@ class PcMigration:
             return False
         return True
 
-    @callback
-    def async_complete_moved(self) -> None:
-        """Repeat the move of a `moved` record at setup, before the platforms load.
+    async def async_complete_moved(self) -> None:
+        """Finish a `moved` record at setup, before the platforms load.
 
-        Normally nothing is left to do. After a crash right after the move, the entity
-        registry on disk may not have it yet: this moves the entities again.
+        After a crash before the entity registry saved the move, the registry has the
+        removed (or still the) MQTT entries: move them again, and keep the record until
+        a later process. In a later process with nothing left to move, the registry on
+        disk has the move: forget the record. The device settings are copied again only
+        with a repeated move, so changes the user made since then stay.
         """
         record = self.record
-        if record is not None and record_step(record) == STEP_MOVED:
-            self._async_move_entities(record)
+        if record is None or record_step(record) != STEP_MOVED:
+            return
+        moved_here = self.hass.data.setdefault(DATA_MOVED_HERE, set())
+        if self._async_move_entities(record):
+            _LOGGER.warning(
+                "Repeated the move of the entities of %s (the entity registry had not "
+                "saved it)",
+                self.device_id,
+            )
             self._async_merge_device(record)
+            moved_here.add(self.device_id)
+        elif self.device_id not in moved_here:
+            await self.store.async_set(self.device_id, None)
 
     @callback
-    def _async_move_entities(self, record: dict[str, Any]) -> None:
-        """Restore each removed MQTT entry and move it here; no await in between."""
+    def _async_move_entities(self, record: dict[str, Any]) -> bool:
+        """Restore each removed MQTT entry and move it here; no await in between.
+
+        Returns True if anything had to be moved or created.
+        """
         ent_reg = er.async_get(self.hass)
         companion = self._companion()
         entities = record.get("entities")
@@ -572,6 +591,7 @@ class PcMigration:
             }
         )
         live = mqtt_entities(self.hass, self.device_id)
+        changed = False
         for key, old_entity_id in wanted.items():
             description = ENTITIES_BY_KEY.get(key)
             if description is None:
@@ -580,6 +600,7 @@ class PcMigration:
             new_unique_id = unique_id(self.device_id, key)
             if ent_reg.async_get_entity_id(domain, DOMAIN, new_unique_id):
                 continue  # Moved before.
+            changed = True
             old_unique_id = mqtt_unique_id(self.device_id, key)
             if (domain, MQTT_DOMAIN, old_unique_id) in ent_reg.deleted_entities:
                 restored = ent_reg.async_get_or_create(
@@ -610,6 +631,7 @@ class PcMigration:
                     self.device_id,
                     moved,
                 )
+        return changed
 
     @callback
     def _async_move(

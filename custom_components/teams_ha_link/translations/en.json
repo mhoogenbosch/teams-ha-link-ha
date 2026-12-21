@@ -218,7 +218,7 @@
           "not_allowed": "The app does not let Home Assistant change this setting.",
           "invalid": "The app refused the request as invalid. Update this integration and the app, then try again.",
           "not_applied": "The app said yes, but its settings do not show the change. Try again in a moment.",
-          "migration_incomplete": "The entities were not moved (yet); the log of Home Assistant says why. If the app turned its MQTT discovery off, the integration tries again by itself within a minute. You can also click Submit to try again now."
+          "migration_incomplete": "The entities were not moved (yet); the log of Home Assistant says why. If the app turned its MQTT discovery off, the integration tries again by itself: after a minute, then less often (up to once an hour), and whenever the app sends a message. You can also click Submit to try again now."
         },
         "abort": {
           "pc_not_loaded": "The integration entry of this PC is not loaded. Try again once it is.",

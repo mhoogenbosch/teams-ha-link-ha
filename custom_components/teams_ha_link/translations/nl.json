@@ -218,7 +218,7 @@
           "not_allowed": "De app laat Home Assistant deze instelling niet wijzigen.",
           "invalid": "De app weigerde het verzoek als ongeldig. Werk deze integratie en de app bij en probeer het opnieuw.",
           "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw.",
-          "migration_incomplete": "De entiteiten zijn (nog) niet verplaatst; het logboek van Home Assistant zegt waarom. Als de app MQTT-discovery heeft uitgezet, probeert de integratie het binnen een minuut zelf opnieuw. Je kunt ook op Verzenden klikken om het nu opnieuw te proberen."
+          "migration_incomplete": "De entiteiten zijn (nog) niet verplaatst; het logboek van Home Assistant zegt waarom. Als de app MQTT-discovery heeft uitgezet, probeert de integratie het zelf opnieuw: na een minuut, daarna minder vaak (tot eens per uur), en telkens als de app een bericht stuurt. Je kunt ook op Verzenden klikken om het nu opnieuw te proberen."
         },
         "abort": {
           "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is.",
