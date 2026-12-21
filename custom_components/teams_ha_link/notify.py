@@ -8,10 +8,11 @@ from homeassistant.components import mqtt
 from homeassistant.components.notify import NotifyEntity
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PcData, TeamsHaLinkConfigEntry
-from .const import TOPIC_BASE
+from .const import DOMAIN, TOPIC_BASE
 from .entities import AppEntity, toast_payload
 from .entity import AppEntityBase, async_setup_app_entities
 
@@ -27,10 +28,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the app's notify entity of one PC."""
-    data = entry.runtime_data
-    assert data is not None
     entry.async_on_unload(
-        async_setup_app_entities(data, Platform.NOTIFY, async_add_entities, AppNotify)
+        async_setup_app_entities(
+            hass, entry, Platform.NOTIFY, async_add_entities, AppNotify
+        )
     )
 
 
@@ -44,6 +45,11 @@ class AppNotify(AppEntityBase, NotifyEntity):
 
     async def async_send_message(self, message: str, title: str | None = None) -> None:
         """Send the toast as `{"title"?, "message"}` (not retained)."""
+        if not message.strip():
+            # The app would show an empty toast; refuse it here with a clear error.
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="empty_toast_message"
+            )
         await mqtt.async_publish(
             self.hass,
             self._command_topic,

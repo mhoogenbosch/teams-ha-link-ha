@@ -3,7 +3,11 @@
 An entity reads `teamshalink/<device_id>/<key>/state` (and `/attributes` where the app
 publishes them) and `teamshalink/<device_id>/availability` through Home Assistant's own
 MQTT integration. It is created only for a PC whose entities this integration owns (see
-`PcData.owns_entities`) and only for the keys the app lists in its `info` message.
+`PcData.owns_entities`), for the keys the app lists in its `info` message and for the
+keys already in the entity registry (so they exist after a restart without `info`).
+
+Like Home Assistant's own MQTT entities, an entity is unavailable while Home Assistant
+is not connected to the broker, whatever the app last said.
 """
 
 from __future__ import annotations
@@ -11,15 +15,23 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, Platform
-from homeassistant.core import CALLBACK_TYPE, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PcData
-from .const import TOPIC_BASE
-from .entities import ENTITIES_BY_KEY, AppEntity, parse_availability, unique_id
+from .const import DOMAIN, TOPIC_BASE
+from .entities import (
+    ENTITIES_BY_KEY,
+    KIND_COMMAND,
+    AppEntity,
+    parse_availability,
+    unique_id,
+)
 from .helpers import companion_device_identifier
 
 
@@ -49,11 +61,14 @@ class AppEntityBase(Entity):
 
     @property
     def available(self) -> bool:
-        """Available while the app says it is online."""
-        return self._online is True
+        """Available while Home Assistant has the broker and the app says it is online."""
+        return self._online is True and mqtt.is_connected(self.hass)
 
     async def async_added_to_hass(self) -> None:
-        """Subscribe to the app's topics."""
+        """Subscribe to the app's topics and to Home Assistant's broker connection."""
+        self.async_on_remove(
+            mqtt.async_subscribe_connection_status(self.hass, self._connection_changed)
+        )
         self.async_on_remove(
             await mqtt.async_subscribe(
                 self.hass,
@@ -62,7 +77,7 @@ class AppEntityBase(Entity):
                 encoding=None,
             )
         )
-        if self._description.kind != "command":
+        if self._description.kind != KIND_COMMAND:
             self.async_on_remove(
                 await mqtt.async_subscribe(
                     self.hass, self._state_topic, self._state_received, encoding=None
@@ -77,6 +92,10 @@ class AppEntityBase(Entity):
                     encoding=None,
                 )
             )
+
+    @callback
+    def _connection_changed(self, connected: bool) -> None:
+        self.async_write_ha_state()
 
     @callback
     def _availability_received(self, msg: mqtt.ReceiveMessage) -> None:
@@ -114,24 +133,35 @@ def _as_bytes(payload: str | bytes | bytearray) -> bytes:
 
 @callback
 def async_setup_app_entities(
-    data: PcData,
+    hass: HomeAssistant,
+    entry: ConfigEntry[PcData | None],
     platform: Platform,
     async_add_entities: AddConfigEntryEntitiesCallback,
     factory: Callable[[PcData, AppEntity], Entity],
 ) -> CALLBACK_TYPE:
     """Add the app entities of one platform, now and whenever `info` lists new keys.
 
-    An entity stays once created: a cleared or shorter `info` does not remove it
-    (unknown is not "gone"). Returns the listener's remove callback.
+    At setup also every key this entry already has in the entity registry: after a
+    restart the retained `info` may be missing (the broker lost it), and the entities
+    must still be there. An entity stays once created: a cleared or shorter `info` does
+    not remove it (unknown is not "gone"). Returns the listener's remove callback.
     """
+    data = entry.runtime_data
+    assert data is not None
     added: set[str] = set()
+    prefix = unique_id(data.device_id, "")
+    registered = [
+        e.unique_id.removeprefix(prefix)
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if e.platform == DOMAIN
+        and e.domain == platform
+        and e.unique_id.startswith(prefix)
+    ]
 
     @callback
-    def add_listed() -> None:
-        if data.info is None:
-            return
+    def add(keys: list[str] | tuple[str, ...]) -> None:
         new: list[Entity] = []
-        for key in data.info.features:
+        for key in keys:
             description = ENTITIES_BY_KEY.get(key)
             if description is None or description.platform != platform:
                 continue
@@ -142,5 +172,11 @@ def async_setup_app_entities(
         if new:
             async_add_entities(new)
 
+    @callback
+    def add_listed() -> None:
+        if data.info is not None:
+            add(data.info.features)
+
+    add(registered)
     add_listed()
     return data.async_add_listener(add_listed)

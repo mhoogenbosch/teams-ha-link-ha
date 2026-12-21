@@ -47,11 +47,13 @@ async def async_setup_entry(
     if is_person_entry(entry):
         async_add_entities([InMeetingOnAnyDevice(hass, entry)])
         return
-    data = entry.runtime_data
-    assert data is not None
     entry.async_on_unload(
         async_setup_app_entities(
-            data, Platform.BINARY_SENSOR, async_add_entities, AppBinarySensor
+            hass,
+            entry,
+            Platform.BINARY_SENSOR,
+            async_add_entities,
+            AppBinarySensor,
         )
     )
 

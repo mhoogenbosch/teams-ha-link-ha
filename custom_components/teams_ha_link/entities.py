@@ -243,8 +243,10 @@ def parse_availability(payload: bytes) -> bool | None:
 def parse_history(payload: bytes) -> dict[str, Any] | None:
     """Return `{"history": [...]}` from the attributes payload, or None.
 
-    Only the fields the app sends, with exact types: `date` (YYYY-MM-DD), `minutes` and
-    `meetings` (non-negative whole numbers), at most MAX_HISTORY_DAYS entries.
+    Only the fields this integration knows, with exact types: `date` (YYYY-MM-DD),
+    `minutes` and `meetings` (non-negative whole numbers), at most MAX_HISTORY_DAYS
+    entries. Other keys, at the top or per day, are ignored, so a newer app that adds a
+    field does not make the whole history disappear.
     """
     text = _text(payload, MAX_ATTRIBUTES_PAYLOAD)
     if text is None:
@@ -253,9 +255,9 @@ def parse_history(payload: bytes) -> dict[str, Any] | None:
         data = json.loads(text)
     except ValueError, RecursionError:
         return None
-    if not isinstance(data, dict) or set(data) != {"history"}:
+    if not isinstance(data, dict):
         return None
-    history = data["history"]
+    history = data.get("history")
     if not isinstance(history, list) or len(history) > MAX_HISTORY_DAYS:
         return None
     clean = [_history_day(item) for item in history]
@@ -266,9 +268,13 @@ def parse_history(payload: bytes) -> dict[str, Any] | None:
 
 def _history_day(item: Any) -> dict[str, Any] | None:
     """Return one day of the history with exact types, or None."""
-    if not isinstance(item, dict) or set(item) != {"date", "minutes", "meetings"}:
+    if not isinstance(item, dict):
         return None
-    date, minutes, meetings = item["date"], item["minutes"], item["meetings"]
+    date, minutes, meetings = (
+        item.get("date"),
+        item.get("minutes"),
+        item.get("meetings"),
+    )
     if not (isinstance(date, str) and _DATE_RE.fullmatch(date)):
         return None
     for number in (minutes, meetings):
@@ -286,10 +292,11 @@ def toast_payload(message: str, title: str | None, limit: int) -> str:
 
     The app accepts `{"title"?, "message"}` and cuts the title to 120 and the message to
     1000 characters itself. Here the text is only shortened further when the encoded JSON
-    would be larger than the app's payload limit (many multi-byte characters).
+    would be larger than the app's payload limit (many multi-byte characters). A lone
+    surrogate, which cannot be encoded as UTF-8, becomes `?`.
     """
-    title = title[:120] if title else None
-    message = message[:1000]
+    title = _encodable(title[:120]) if title else None
+    message = _encodable(message[:1000])
     while True:
         data: dict[str, str] = {"message": message}
         if title:
@@ -298,3 +305,8 @@ def toast_payload(message: str, title: str | None, limit: int) -> str:
         if len(payload.encode("utf-8")) <= limit or not message:
             return payload
         message = message[: len(message) * 9 // 10]
+
+
+def _encodable(text: str) -> str:
+    """Replace what UTF-8 cannot encode (lone surrogates) with `?`."""
+    return text.encode("utf-8", "replace").decode("utf-8")

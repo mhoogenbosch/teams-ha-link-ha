@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,8 @@ from pytest_homeassistant_custom_component.common import (
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
+from custom_components.teams_ha_link import PcData
+from custom_components.teams_ha_link.binary_sensor import AppBinarySensor
 from custom_components.teams_ha_link.const import (
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
@@ -31,6 +34,10 @@ from custom_components.teams_ha_link.entities import (
     toast_payload,
     unknown_features,
 )
+from custom_components.teams_ha_link.notify import AppNotify
+from custom_components.teams_ha_link.sensor import AppSensor
+from custom_components.teams_ha_link.switch import AppSwitch
+from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     ATTR_ENTITY_ID,
@@ -40,7 +47,9 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, TITLE, info_payload, release
 
@@ -267,26 +276,440 @@ async def test_unload_removes_the_app_entities(
     assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
 
 
-def test_entity_table_matches_the_app() -> None:
-    """Unit and state class are what statistics continuity depends on."""
-    by_key = {e.key: e for e in APP_ENTITIES}
-    assert len(by_key) == 23
-    for key in (
-        "meeting_minutes_today",
-        "meeting_minutes_week",
-        "meeting_minutes_total",
-    ):
-        assert (by_key[key].unit, by_key[key].state_class) == (
-            "min",
-            "total_increasing",
+async def test_unloaded_entities_ignore_messages(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """After unload the subscriptions are gone: a message changes nothing."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    in_meeting = _entity_id(hass, "binary_sensor", "in_meeting")
+    assert await hass.config_entries.async_unload(owned_entry.entry_id)
+    await hass.async_block_till_done()
+    _fire(hass, "availability", "online")
+    _fire(hass, "in_meeting/state", "ON")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
+
+
+async def test_availability_follows_the_broker_connection(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """Broker gone: unavailable. Broker back: the app's availability counts again."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    in_meeting = _entity_id(hass, "binary_sensor", "in_meeting")
+    _fire(hass, "availability", "online")
+    _fire(hass, "in_meeting/state", "ON")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_ON
+
+    mqtt_mock.connected = False
+    async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, False)
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
+
+    mqtt_mock.connected = True
+    async_dispatcher_send(hass, mqtt.MQTT_CONNECTION_STATE, True)
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_ON
+
+    # Back, but the app went offline meanwhile: that still wins.
+    _fire(hass, "availability", "offline")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
+
+
+async def test_empty_availability_payload_is_unavailable(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """A cleared retained availability means the app is gone, not still online."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    in_meeting = _entity_id(hass, "binary_sensor", "in_meeting")
+    _fire(hass, "availability", "")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
+    _fire(hass, "availability", "online")
+    _fire(hass, "in_meeting/state", "OFF")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_OFF
+    _fire(hass, "availability", "")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
+
+
+async def test_registered_entities_exist_without_info(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """After a restart the entities exist before the retained info arrives."""
+    owned_entry.add_to_hass(hass)
+    ent_reg = er.async_get(hass)
+    for platform, key in (("sensor", "presence"), ("switch", "system_mic_muted")):
+        ent_reg.async_get_or_create(
+            platform,
+            DOMAIN,
+            f"teams_ha_link_{DEVICE_ID}_{key}",
+            config_entry=owned_entry,
         )
-    for key in ("meeting_minutes_yesterday", "meeting_minutes_last_week"):
-        assert (by_key[key].unit, by_key[key].state_class) == ("min", None)
-    for key in ("meetings_today", "meetings_week", "meetings_total"):
-        assert (by_key[key].unit, by_key[key].state_class) == (None, "total_increasing")
-    assert by_key["meetings_last_week"].state_class is None
-    for key in ("current_meeting_minutes", "minutes_since_last_meeting"):
-        assert (by_key[key].unit, by_key[key].state_class) == ("min", "measurement")
+    # Not ours: another PC, and a key this version does not know.
+    ent_reg.async_get_or_create(
+        "sensor", DOMAIN, "teams_ha_link_other-pc_presence", config_entry=owned_entry
+    )
+    ent_reg.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"teams_ha_link_{DEVICE_ID}_some_future_sensor",
+        config_entry=owned_entry,
+    )
+    aioclient_mock.get(RELEASES_URL, json=[release("v0.1.0")])
+    assert await hass.config_entries.async_setup(owned_entry.entry_id)
+    await hass.async_block_till_done()
+
+    presence = _entity_id(hass, "sensor", "presence")
+    switch = _entity_id(hass, "switch", "system_mic_muted")
+    assert hass.states.get(presence).state == STATE_UNAVAILABLE
+    assert hass.states.get(switch).state == STATE_UNAVAILABLE
+    _fire(hass, "availability", "online")
+    _fire(hass, "presence/state", "busy")
+    await hass.async_block_till_done()
+    assert hass.states.get(presence).state == "busy"
+
+    # The info lists them again: no duplicates.
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["presence", "system_mic_muted"])
+    )
+    await hass.async_block_till_done()
+    assert sorted(
+        e.unique_id
+        for e in er.async_entries_for_config_entry(ent_reg, owned_entry.entry_id)
+        if e.domain in ("sensor", "switch") and hass.states.get(e.entity_id)
+    ) == [
+        f"teams_ha_link_{DEVICE_ID}_presence",
+        f"teams_ha_link_{DEVICE_ID}_system_mic_muted",
+    ]
+
+
+async def test_unknown_feature_is_logged_once(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="custom_components.teams_ha_link")
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting", "future_thing"])
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", "future_thing"])
+    )
+    await hass.async_block_till_done()
+    assert caplog.text.count("future_thing") == 1
+
+
+@pytest.mark.parametrize("message", ["", "   ", "\n\t"])
+async def test_empty_toast_is_refused(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+    message: str,
+) -> None:
+    await _setup(hass, owned_entry, aioclient_mock, ["toast"])
+    _fire(hass, "availability", "online")
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "notify",
+            "send_message",
+            {ATTR_ENTITY_ID: _entity_id(hass, "notify", "toast"), "message": message},
+            blocking=True,
+        )
+    mqtt_mock.async_publish.assert_not_called()
+
+
+# The app's discovery table, copied literally from `app/src/core/discovery.rs` of
+# mhoogenbosch/teams-ha-link at commit faa07f6 (main, 21-12-2026): ENTITIES, the
+# helpers bs/minutes/count, enum_options and config_payload. Columns: platform, icon,
+# device_class, state_class, unit, entity_category, options (in order), json_attributes,
+# command topic suffix. Update it together with the app.
+_PRESENCE = [
+    "available",
+    "busy",
+    "do_not_disturb",
+    "away",
+    "be_right_back",
+    "in_a_meeting",
+    "in_a_call",
+    "presenting",
+    "offline",
+    "unknown",
+]
+_LOG_HEALTH = ["ok", "stale", "unknown_format", "not_found"]
+_TI, _M = "total_increasing", "measurement"
+_DIAG = "diagnostic"
+_T, _C = "mdi:timer-outline", "mdi:counter"
+APP_DISCOVERY = {
+    "teams_running": (
+        "binary_sensor",
+        "mdi:microsoft-teams",
+        "running",
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "in_meeting": (
+        "binary_sensor",
+        "mdi:account-group",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "teams_mic_muted": (
+        "binary_sensor",
+        "mdi:microphone-off",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "video_on": (
+        "binary_sensor",
+        "mdi:video",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "mic_in_use": (
+        "binary_sensor",
+        "mdi:microphone",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "camera_in_use": (
+        "binary_sensor",
+        "mdi:webcam",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "session_locked": (
+        "binary_sensor",
+        "mdi:monitor-lock",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "presence": (
+        "sensor",
+        "mdi:account-circle",
+        "enum",
+        None,
+        None,
+        None,
+        _PRESENCE,
+        False,
+        None,
+    ),
+    "meeting_minutes_today": (
+        "sensor",
+        _T,
+        "duration",
+        _TI,
+        "min",
+        None,
+        None,
+        True,
+        None,
+    ),
+    "meeting_minutes_week": (
+        "sensor",
+        _T,
+        "duration",
+        _TI,
+        "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "meeting_minutes_yesterday": (
+        "sensor",
+        _T,
+        "duration",
+        None,
+        "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "meeting_minutes_last_week": (
+        "sensor",
+        _T,
+        "duration",
+        None,
+        "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "meeting_minutes_total": (
+        "sensor",
+        _T,
+        "duration",
+        _TI,
+        "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "meetings_today": ("sensor", _C, None, _TI, None, None, None, False, None),
+    "meetings_week": ("sensor", _C, None, _TI, None, None, None, False, None),
+    "meetings_last_week": ("sensor", _C, None, None, None, None, None, False, None),
+    "meetings_total": ("sensor", _C, None, _TI, None, None, None, False, None),
+    "current_meeting_minutes": (
+        "sensor",
+        _T,
+        "duration",
+        _M,
+        "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "minutes_since_last_meeting": (
+        "sensor",
+        "mdi:timer-sand",
+        "duration",
+        _M,
+        "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "teams_log_health": (
+        "sensor",
+        "mdi:file-document-check-outline",
+        "enum",
+        None,
+        None,
+        _DIAG,
+        _LOG_HEALTH,
+        False,
+        None,
+    ),
+    "teams_log_last_valid": (
+        "sensor",
+        "mdi:file-clock-outline",
+        "timestamp",
+        None,
+        None,
+        _DIAG,
+        None,
+        False,
+        None,
+    ),
+    "system_mic_muted": (
+        "switch",
+        "mdi:microphone-off",
+        "switch",
+        None,
+        None,
+        None,
+        None,
+        False,
+        "system_mic_muted/set",
+    ),
+    "toast": (
+        "notify",
+        "mdi:message-badge",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        "toast/send",
+    ),
+}
+
+
+def test_entity_table_matches_the_app() -> None:
+    """Every field of every row equals the app's discovery config.
+
+    Device class, state class and unit are what statistics continuity depends on; the
+    rest keeps a migrated entity looking and working the same.
+    """
+    root = Path(__file__).parents[1] / "custom_components" / DOMAIN
+    icons = json.loads((root / "icons.json").read_text(encoding="utf-8"))["entity"]
+    assert [e.key for e in APP_ENTITIES] == list(APP_DISCOVERY)
+    data = PcData(device_id=DEVICE_ID, releases=None)  # type: ignore[arg-type]
+    classes = {
+        "binary_sensor": AppBinarySensor,
+        "sensor": AppSensor,
+        "switch": AppSwitch,
+        "notify": AppNotify,
+    }
+    for e in APP_ENTITIES:
+        platform, icon, dc, sc, unit, category, options, attrs, command = APP_DISCOVERY[
+            e.key
+        ]
+        assert str(e.platform) == platform, e.key
+        assert icons[platform][e.key] == {"default": icon}, e.key
+        # Check the entity as HA sees it, not only the table row.
+        entity = classes[platform](data, e)
+        assert entity.device_class == dc, e.key
+        assert getattr(entity, "state_class", None) == sc, e.key
+        assert getattr(entity, "native_unit_of_measurement", None) == unit, e.key
+        assert entity.entity_category == category, e.key
+        assert getattr(entity, "options", None) == options, e.key
+        assert e.attributes is attrs, e.key
+        assert entity._availability_topic == f"{BASE}/availability"
+        assert entity._state_topic == f"{BASE}/{e.key}/state", e.key
+        assert entity._attributes_topic == f"{BASE}/{e.key}/attributes", e.key
+        assert getattr(entity, "_command_topic", None) == (
+            f"{BASE}/{command}" if command else None
+        ), e.key
 
 
 def test_every_entity_has_a_name_and_an_icon() -> None:
@@ -344,7 +767,6 @@ def test_parse_enum_and_timestamp() -> None:
     [
         b"[]",
         b"{}",
-        b'{"history": [], "extra": 1}',
         b'{"history": [{"date": "2030-01-07", "minutes": true, "meetings": 1}]}',
         b'{"history": [{"date": "7 jan", "minutes": 1, "meetings": 1}]}',
         b'{"history": [{"date": "2030-01-07", "minutes": 1}]}',
@@ -368,3 +790,23 @@ def test_unknown_features() -> None:
     assert unknown_features(("in_meeting", "managed_settings", "new_thing")) == [
         "new_thing"
     ]
+
+
+def test_parse_history_ignores_unknown_keys() -> None:
+    """A newer app may add fields; the known ones still count."""
+    payload = json.dumps(
+        {
+            "history": [
+                {"date": "2030-01-07", "minutes": 5, "meetings": 1, "calls": 3}
+            ],
+            "version": 2,
+        }
+    ).encode()
+    assert parse_history(payload) == {
+        "history": [{"date": "2030-01-07", "minutes": 5, "meetings": 1}]
+    }
+
+
+def test_toast_payload_replaces_lone_surrogates() -> None:
+    payload = toast_payload("a\ud800b", "t\udfff", 2048)
+    assert json.loads(payload) == {"message": "a?b", "title": "t?"}
