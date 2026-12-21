@@ -1,3 +1,5 @@
+# The oldest supported Home Assistant (2026.10.4). The current one is tested with
+# requirements_test_current.txt.
 pytest-homeassistant-custom-component==0.13.375
 # habluetooth 10.0.0 (20-12-2026) no longer has `habluetooth.util.recover_adapter`, which the
 # HA test harness of pytest-homeassistant-custom-component 0.13.375 (HA 2026.10.4) patches:

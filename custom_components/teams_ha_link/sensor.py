@@ -46,6 +46,10 @@ async def async_setup_entry(
 class AppSensor(AppEntityBase, SensorEntity):
     """A number of minutes or meetings, the presence or the Teams log health."""
 
+    # The day history of "Meeting minutes today" is up to a month of days: the recorder
+    # would store a copy at every state change. The state and its statistics stay.
+    _unrecorded_attributes = frozenset({"history"})
+
     def __init__(self, data: PcData, description: AppEntity) -> None:
         """Initialise the entity."""
         super().__init__(data, description)

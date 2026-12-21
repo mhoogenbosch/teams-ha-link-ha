@@ -11,7 +11,8 @@ between:
 1. restores that deleted entry with `async_get_or_create(domain, "mqtt", <old unique_id>)`
    (restoring is unconditional for the same domain, platform and unique_id), linked to our
    config entry and companion device; nothing loads it, because MQTT no longer has a
-   discovery config for it and its registry hooks were removed with the entity;
+   discovery config for it, and its registry hook went with the removal (MQTT keeps one
+   per discovered entity, a disabled one included, and drops it on `remove`);
 2. moves it to this integration with `async_update_entity_platform` and the unique_id
    `teams_ha_link_<id>_<key>` (allowed because it is not loaded).
 
@@ -27,8 +28,11 @@ it; `_entity_id_available` ignores deleted entries but not states; a removed ent
 loses its restored state; `async_update_entity_platform` only refuses loaded entities),
 `helpers/device_registry.py` (`async_update_device` validates a new area and new labels;
 `remove_config_entry_id` is deprecated, so a device goes with `async_remove_device`),
-`components/mqtt/entity.py` (the registry hook of a removed entity is dropped; it only
-acts on `remove`), `components/mqtt/util.py` (`async_cleanup_device_registry`) and
+`components/mqtt/entity.py` (a discovered entity, also a disabled one that is not
+loaded, has a registry hook that acts only on `remove`: it drops itself and, for a
+single-component topic like the app's, publishes an empty retained payload to it),
+`components/mqtt/discovery.py` (an empty payload removes a disabled entity from the
+registry), `components/mqtt/util.py` (`async_cleanup_device_registry`) and
 `components/recorder/entity_registry.py`.
 
 The steps per PC are kept in a Store so that a restart in between finishes the migration:
@@ -84,7 +88,8 @@ STEP_WAITING: Final = "waiting_for_removal"
 STEP_MOVED: Final = "moved"
 
 # Seconds to wait for MQTT to remove the app's entities after the app cleared its
-# discovery configs; what is left after that is removed here.
+# discovery configs; what is left after that and not loaded is removed here (which makes
+# MQTT clear the entity's discovery topic once more, see `_async_wait_for_mqtt_removal`).
 REMOVAL_TIMEOUT: Final = 30.0
 # Seconds to wait, after the registry entries are gone, for their states to go: the entity
 # is removed in a task after its registry entry, and an entity_id with a state is not
@@ -217,6 +222,9 @@ class PcMigration:
         self._lock = asyncio.Lock()
         self._retries = 0
         self._cancel_retry: Callable[[], None] | None = None
+        # Set when the entry unloads (or is removed): a running request or wait then
+        # ends without moving, saving or planning anything; the next setup resumes.
+        self._stopped = False
 
     @property
     def device_id(self) -> str:
@@ -243,7 +251,18 @@ class PcMigration:
 
     @callback
     def async_cancel(self) -> None:
-        """Stop a planned retry; called when the entry unloads."""
+        """Stop for good; called when the entry unloads.
+
+        A planned retry is cancelled, and a running migration (a click whose answer is
+        still coming, or a wait for MQTT) stops at its next step: the entities would be
+        linked to an entry that may be gone, and a removed entry's record must not come
+        back.
+        """
+        self._stopped = True
+        self._cancel_retry_only()
+
+    @callback
+    def _cancel_retry_only(self) -> None:
         if self._cancel_retry is not None:
             self._cancel_retry()
             self._cancel_retry = None
@@ -272,6 +291,10 @@ class PcMigration:
                 record["step"] = STEP_ASKING
             await self.store.async_set(self.device_id, record)
             outcome = await settings.async_request_discovery_off()
+            if self._stopped:
+                # Unloaded or removed meanwhile: a reloaded entry continues from the
+                # record; a removed one has forgotten it.
+                outcome = Outcome.MIGRATION_INCOMPLETE
             if outcome is not Outcome.OK:
                 # The record stays: the app may still turn its discovery off (a late
                 # state after `no_answer` or `not_applied`). The settings state decides
@@ -286,7 +309,7 @@ class PcMigration:
         Called at setup, when the app's info or settings state changes, and by a
         planned retry. Unknown is not "no": without a settings state nothing happens.
         """
-        if self._lock.locked() or self.data.owns_entities:
+        if self._stopped or self._lock.locked() or self.data.owns_entities:
             return
         async with self._lock:
             record = self.record
@@ -380,7 +403,9 @@ class PcMigration:
 
     @callback
     def _async_schedule_retry(self) -> None:
-        self.async_cancel()
+        self._cancel_retry_only()
+        if self._stopped:
+            return
         delay = min(RETRY_DELAY * 2**self._retries, RETRY_DELAY_MAX)
         self._retries += 1
         _LOGGER.info(
@@ -390,6 +415,8 @@ class PcMigration:
         @callback
         def retry(_now: Any) -> None:
             self._cancel_retry = None
+            if self._stopped:
+                return
             if self._lock.locked():
                 # A click is running; it may end without a move: plan again.
                 self._async_schedule_retry()
@@ -407,7 +434,7 @@ class PcMigration:
 
         Returns False, with the record kept, if that cannot happen now.
         """
-        if self._mqtt_is_back(check_entities=False):
+        if self._stopped or self._mqtt_is_back(check_entities=False):
             return False
         if not await self._async_wait_for_mqtt_removal():
             return False
@@ -415,8 +442,9 @@ class PcMigration:
             await self._async_wait_for_states_gone(record)
         ):
             return False
-        # No await from this check until the entry says it owns the entities.
-        if self._mqtt_is_back(check_entities=True):
+        # No await from this check until the entry says it owns the entities. Stopped:
+        # the entry unloaded during the waits above, and may be gone.
+        if self._stopped or self._mqtt_is_back(check_entities=True):
             return False
         self._async_move_entities(record)
         self._async_merge_device(record)
@@ -425,7 +453,16 @@ class PcMigration:
             self.entry, data={**self.entry.data, CONF_OWNS_ENTITIES: True}
         )
         self.hass.data.setdefault(DATA_MOVED_HERE, set()).add(self.device_id)
-        await self.store.async_set(self.device_id, {**record, "step": STEP_MOVED})
+        # Shielded: the move is done, so the record must say so even if this task is
+        # cancelled now (an unload, a shutdown). Otherwise a later setup would see a
+        # `waiting_for_removal` record of a PC whose entry owns its entities. An eager
+        # task: the record in memory changes before this line returns.
+        await asyncio.shield(
+            self.hass.async_create_task(
+                self.store.async_set(self.device_id, {**record, "step": STEP_MOVED}),
+                f"{DOMAIN} migration record {self.device_id}",
+            )
+        )
         _LOGGER.info(
             "The entities of %s now belong to this integration", self.device_id
         )
@@ -481,6 +518,13 @@ class PcMigration:
             # Only entries nothing loads (no state, or the registry's restored one): a
             # loaded MQTT entity still has its discovery config, and removing it here
             # would also clear that config.
+            # An entry that is not loaded can still have an MQTT registry hook: MQTT
+            # (2026.12) keeps one for every discovered entity, also a disabled one. Then
+            # `async_remove` below makes MQTT publish an empty retained payload to that
+            # entity's discovery topic. Accepted: we only get here while the app's last
+            # settings state says discovery is off, so the app has cleared that topic
+            # itself. Only if the app turned discovery back on right in between would
+            # this clear its new config, until the app publishes its configs again.
             loaded = sorted(
                 entity_id
                 for entity_id in left.values()

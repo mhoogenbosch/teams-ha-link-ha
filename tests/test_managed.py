@@ -8,15 +8,9 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_mqtt_message,
-)
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
-from pytest_homeassistant_custom_component.typing import (
-    ClientSessionGenerator,
-    MqttMockHAClient,
-)
+from pytest_homeassistant.common import MockConfigEntry, async_fire_mqtt_message
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.typing import ClientSessionGenerator, MqttMockHAClient
 
 from custom_components.teams_ha_link import managed
 from custom_components.teams_ha_link.const import (
@@ -575,7 +569,7 @@ async def test_fix_flow_without_a_loaded_entry(hass: HomeAssistant) -> None:
     flow = await async_create_fix_flow(hass, MIGRATE, {"entry_id": "missing"})
     flow.hass = hass
     flow.handler = DOMAIN
-    flow.issue_id = MIGRATE
+    flow.context = {"issue_id": MIGRATE}
     result = await flow.async_step_init()
     assert result["type"] == "form"
     result = await flow.async_step_confirm({})
@@ -699,7 +693,7 @@ async def test_fix_flow_is_gated(hass: HomeAssistant) -> None:
         flow = await async_create_fix_flow(hass, MIGRATE, {"entry_id": "x"})
     flow.hass = hass
     flow.handler = DOMAIN
-    flow.issue_id = MIGRATE
+    flow.context = {"issue_id": MIGRATE}
     step = await flow.async_step_init()
     assert step["type"] == "abort"
     assert step["reason"] == "not_offered"

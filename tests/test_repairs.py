@@ -4,16 +4,13 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
     async_fire_time_changed,
 )
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
-from pytest_homeassistant_custom_component.typing import (
-    ClientSessionGenerator,
-    MqttMockHAClient,
-)
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.typing import ClientSessionGenerator, MqttMockHAClient
 
 from custom_components.teams_ha_link.const import (
     CONF_DEVICE_ID,
@@ -190,7 +187,7 @@ async def test_fix_flow_for_an_entry_that_is_already_gone(hass: HomeAssistant) -
     flow.hass = hass
     flow.handler = DOMAIN
     flow.flow_id = "test"
-    flow.issue_id = REMOVED
+    flow.context = {"issue_id": REMOVED}
     flow.data = {"entry_id": "missing"}
     result = await flow.async_step_init()
     assert result["type"] is FlowResultType.FORM

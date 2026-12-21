@@ -202,6 +202,33 @@ cards:
 The chart uses `meeting_minutes_total`, a lifetime counter, so days spent away from home
 are counted correctly once the laptop reconnects.
 
+## Broker security
+
+The integration trusts what arrives on `teamshalink/#`, like any MQTT integration trusts
+its topics. Without access control on the broker, every MQTT client that can connect can
+publish there and pose as a PC: its states, its `info`, and its managed settings
+(`settings/state`, `settings/result`). That client can then add a PC to *Discovered*,
+create entities, raise false repairs, and make the migration run without a click (a
+forged state that says MQTT discovery is off). It cannot remove your data, and it does
+not reach other integrations: the worst case is wrong values and entities to clean up.
+
+Give each PC its own broker user and an ACL so that it can only write to its own topics,
+for example with Mosquitto:
+
+```text
+user homeassistant
+topic readwrite teamshalink/#
+topic readwrite homeassistant/#
+
+user teams-pc-my_pc
+topic readwrite teamshalink/my_pc/#
+topic write homeassistant/+/teamshalink_my_pc/#
+```
+
+The last line is only needed while the app's own MQTT discovery is on. Home Assistant's
+own user keeps access to all of `teamshalink/#`: it reads every PC and sends the
+settings requests.
+
 ## Privacy
 
 The integration only listens to MQTT through Home Assistant's own MQTT integration. It

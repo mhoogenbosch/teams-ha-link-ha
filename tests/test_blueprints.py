@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_mock_service
+from pytest_homeassistant.common import async_mock_service
 
 from homeassistant.components import automation
 from homeassistant.components.blueprint import models, schemas

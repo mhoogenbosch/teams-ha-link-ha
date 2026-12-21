@@ -6,47 +6,55 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ### New
 
-- Groundwork for one device per PC (#23): the integration can now create the app's 23
-  entities itself (binary sensors, sensors, the microphone switch and the toast), fed by
-  the app's own MQTT topics, with English and Dutch names. Nothing changes yet: this only
-  becomes active after the migration from MQTT discovery, which follows in a later part.
-  *NL: Voorbereiding op één apparaat per pc: de integratie kan de entiteiten van de app
-  nu zelf aanmaken; dit wordt pas actief na de migratie die in een later deel volgt.*
-
-- Groundwork for the migration (#23): the integration now reads the app's managed
-  settings (`settings/state`) and can ask the app to turn its MQTT discovery off, only
-  after a click in a repair and with the user's Allow on the PC. It handles every answer
-  of the app (pending, busy, stale once more, declined, remote management off, not
-  allowed) and acts on a yes only once the app's settings show it. The repairs "Migrate
-  now", "Home Assistant may not change the settings" and "MQTT discovery is back on" are
-  ready in English and Dutch; they appear only once the migration itself is there.
-  *NL: Voorbereiding op de migratie: de integratie leest de beheerde instellingen van de
-  app en kan, alleen na een klik in een melding en met Toestaan op de pc, vragen om
-  MQTT-discovery uit te zetten. De meldingen verschijnen pas als de migratie er is.*
-
-- One device per PC (#23): after a click in the repair "Move the entities of this PC"
-  and Allow on the PC, the PC's entities move from MQTT to this integration. Each entity
+- One device per PC (#23): after a click in the repair "Move the entities of *PC* to
+  this integration" and Allow on the PC, the PC's entities move from MQTT to this
+  integration. Each entity
   keeps its entity_id and registry entry, so history, statistics, dashboards, automations
-  on the entities and all your settings stay. The companion device becomes the PC's only
-  device and takes over area, name and labels of the MQTT device. Automations with a
-  device trigger, condition or action on the old MQTT device must be pointed at the new
-  device; the repair lists them. An interrupted migration (a restart, a late answer of
-  the app, an error) continues by itself, and a PC whose app already has discovery off
-  keeps the registry ids of its earlier MQTT entities as well. Nothing is removed or
-  moved while discovery is on. Entity names you did not change follow the
-  integration's translations. Removing a migrated PC asks the app to turn MQTT
-  discovery back on; MQTT then creates new entities without the old registry ids and
-  settings. Note: an unreadable value is `unknown` here, where the app's MQTT binary
-  sensors kept their previous state.
+  on the entities and all your settings stay. The integration now creates the app's 23
+  entities itself (binary sensors, sensors, the microphone switch and the toast), fed by
+  the app's own MQTT topics, with English and Dutch names. The companion device becomes
+  the PC's only device and takes over area, name and labels of the MQTT device.
+  Automations with a device trigger, condition or action on the old MQTT device must be
+  pointed at the new device; the repair lists them.
+  Home Assistant asks the app to turn its MQTT discovery off only after that click, and
+  acts on a yes only once the app's settings (`settings/state`) show it. Every answer of
+  the app is handled (pending, busy, stale once more, declined, remote management off,
+  not allowed); the repairs "Home Assistant may not change the settings" and "MQTT
+  discovery is back on" explain what to do. An interrupted migration (a restart, a late
+  answer of the app, an error) continues by itself, and a PC whose app already has
+  discovery off keeps the registry ids of its earlier MQTT entities as well. Nothing is
+  removed or moved while discovery is on, and removing the PC's entry during the
+  migration stops it. Entity names you did not change follow the integration's
+  translations. Removing a migrated PC asks the app to turn MQTT discovery back on; MQTT
+  then creates new entities without the old registry ids and settings. Note: an
+  unreadable value is `unknown` here, where the app's MQTT binary sensors kept their
+  previous state.
   *NL: Eén apparaat per pc: na een klik in de melding en Toestaan op de pc verhuizen de
   entiteiten van MQTT naar deze integratie, met behoud van entity_id's, geschiedenis,
-  statistiek en instellingen. Automations met een apparaat-trigger op het oude
+  statistiek en instellingen; de integratie maakt de 23 entiteiten van de app nu zelf
+  aan. Home Assistant vraagt de app pas na die klik om MQTT-discovery uit te zetten en
+  handelt elk antwoord van de app af. Automations met een apparaat-trigger op het oude
   MQTT-apparaat moet je omzetten; de melding noemt ze. Een onderbroken migratie gaat
-  vanzelf verder. Namen die je niet zelf hebt aangepast volgen de vertaling van de
-  integratie (bijvoorbeeld Nederlands). Het verwijderen van een gemigreerde pc vraagt
-  de app om MQTT-discovery weer aan te zetten; MQTT maakt dan nieuwe entiteiten, zonder
-  de oude id's en instellingen. Een onleesbare waarde is hier `unknown`, waar de
-  MQTT-binary sensors van de app hun vorige stand hielden.*
+  vanzelf verder; het verwijderen van de pc tijdens de migratie stopt hem. Namen die je
+  niet zelf hebt aangepast volgen de vertaling van de integratie (bijvoorbeeld
+  Nederlands). Het verwijderen van een gemigreerde pc vraagt de app om MQTT-discovery
+  weer aan te zetten; MQTT maakt dan nieuwe entiteiten, zonder de oude id's en
+  instellingen. Een onleesbare waarde is hier `unknown`, waar de MQTT-binary sensors van
+  de app hun vorige stand hielden.*
+
+- The day history of "Meeting minutes today" (the `history` attribute, up to 31 days) is
+  not stored by the recorder: it would be copied at every state change. The attribute,
+  the state and its long-term statistics stay as they are.
+  *NL: De daggeschiedenis van "Meetingminuten vandaag" (attribuut `history`) wordt niet
+  door de recorder opgeslagen; het attribuut, de waarde en de statistiek blijven.*
+
+### Documentation
+
+- README: a section on broker security. Without an ACL any MQTT client can pose as a PC
+  on `teamshalink/#`; give each PC its own broker user that can only write to its own
+  topics.
+  *NL: README: een paragraaf over de beveiliging van de broker; geef elke pc een eigen
+  gebruiker die alleen op zijn eigen topics mag schrijven.*
 
 ## v0.1.2 - 2026-12-20
 

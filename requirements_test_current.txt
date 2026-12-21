@@ -1,0 +1,5 @@
+# The current Home Assistant release with its own test package (on PyPI since 2026.11;
+# it replaces pytest-homeassistant-custom-component, see requirements_test.txt). Never
+# install both. The `bluetooth` extra pins habluetooth to the version whose
+# `recover_adapter` the test harness patches.
+pytest-homeassistant[bluetooth]==2026.12.3

@@ -26,8 +26,10 @@ jobs:
       - name: Format
         run: ruff format --check .
 
+  # The oldest supported Home Assistant (hacs.json): 2026.10, with
+  # pytest-homeassistant-custom-component, which stopped at 2026.10.4.
   pytest:
-    name: Pytest
+    name: Pytest (HA 2026.10, minimum)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,4 +41,21 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt
+      - run: python -m pytest -q
+
+  # The current Home Assistant, with its own test package `pytest-homeassistant` (on PyPI
+  # since 2026.11, pinned to one release in requirements_test_current.txt).
+  pytest-current:
+    name: Pytest (current HA)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test_current.txt
+      - run: pip install -r requirements_test_current.txt
       - run: python -m pytest -q

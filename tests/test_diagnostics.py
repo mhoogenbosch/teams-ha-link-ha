@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import json
 
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_mqtt_message,
-)
-from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
-from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+from pytest_homeassistant.common import MockConfigEntry, async_fire_mqtt_message
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.typing import MqttMockHAClient
 
 from custom_components.teams_ha_link.const import (
     CONF_DEVICES,
