@@ -92,6 +92,8 @@ class Outcome(StrEnum):
     INVALID = "invalid"
     # `ok: true`, but the state did not show the new value in time.
     NOT_APPLIED = "not_applied"
+    # Migration (#23): the entities were not moved (yet); it is tried again by itself.
+    MIGRATION_INCOMPLETE = "migration_incomplete"
 
 
 @dataclass(frozen=True, slots=True)

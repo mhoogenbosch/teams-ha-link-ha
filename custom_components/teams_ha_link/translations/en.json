@@ -204,7 +204,7 @@
           }
         },
         "progress": {
-          "wait_for_pc": "Go to `{title}` now and click **Allow** in the notification of Teams HA Link. It waits about 25 seconds."
+          "wait_for_pc_and_move": "Go to `{title}` now and click **Allow** in the notification of Teams HA Link. It waits about 25 seconds. After that, moving the entities can take up to a minute and a half: keep this dialog open."
         },
         "error": {
           "no_state": "Home Assistant has not seen the settings of the app yet. Make sure the app runs and is connected, then try again.",
@@ -217,7 +217,8 @@
           "stale": "The settings of the app changed while asking. Try again.",
           "not_allowed": "The app does not let Home Assistant change this setting.",
           "invalid": "The app refused the request as invalid. Update this integration and the app, then try again.",
-          "not_applied": "The app said yes, but its settings do not show the change. Try again in a moment."
+          "not_applied": "The app said yes, but its settings do not show the change. Try again in a moment.",
+          "migration_incomplete": "The entities were not moved (yet); the log of Home Assistant says why. If the app turned its MQTT discovery off, the integration tries again by itself within a minute. You can also click Submit to try again now."
         },
         "abort": {
           "pc_not_loaded": "The integration entry of this PC is not loaded. Try again once it is.",

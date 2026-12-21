@@ -77,20 +77,29 @@ MQTT device plus a companion device.
   working. Names, icons, areas, labels, categories, aliases, voice assistant exposure,
   display precision, and entities you disabled or hid stay as they were. The companion
   device becomes the PC's device and keeps its id; it takes over the area, name and labels
-  of the MQTT device.
+  of the MQTT device (an area or label you removed meanwhile is skipped). A name you gave
+  the companion device itself stays if the MQTT device had none. A PC device you disabled
+  stays disabled.
 - **What changes.** The MQTT device goes away. **Automations and scripts with a device
   trigger, condition or action on that old MQTT device stop working**; the repair lists
   the ones it finds. Pick the PC's device (or its entities) again in those. Entity names
   you did not change follow the integration's translations (for example Dutch).
-- An interrupted migration (a restart in between) finishes on the next start.
-- A PC whose app has MQTT discovery already off (and no MQTT entities) gets its entities
-  from this integration right away.
+- An interrupted migration (a restart, a late answer of the app, an error) continues by
+  itself: on the next message of the app, within a minute, or on the next start. Nothing
+  is removed or moved while the app's MQTT discovery is on.
+- A PC whose app has MQTT discovery already off gets its entities from this integration
+  right away, without a question. Its earlier MQTT entities keep their entity_id,
+  registry id and settings here too, as long as Home Assistant still knows them as
+  removed entities.
 - No migration is offered while the app lists entities this version does not know:
   update the integration first, or they would be lost.
 - **Back to MQTT.** If MQTT discovery is turned back on in the app, the PC has its
   entities twice; a repair explains it and offers to ask the app again. Removing the PC's
   integration entry asks the app to turn MQTT discovery back on (allow it on the PC), so
   the PC does not end up without entities; otherwise turn it on in the app's window.
+  MQTT then creates **new** entities: with the app's entity_ids, but without the old
+  registry ids and without your settings (names, areas, labels, exposure). To get
+  everything back as it was, restore the backup you made before the migration instead.
 - **Unknown values.** An entity of this integration shows `unknown` for a value it cannot
   read. The app's MQTT binary sensors kept their previous state in that case.
 

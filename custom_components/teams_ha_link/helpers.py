@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from .const import DEVICE_IDENTIFIER_PREFIX, DOMAIN, MQTT_DOMAIN
+from .entities import unique_id
 
 
 def mqtt_device_identifier(device_id: str) -> tuple[str, str]:
@@ -63,7 +64,7 @@ def app_entity_id(
     """
     ent_reg = er.async_get(hass)
     return ent_reg.async_get_entity_id(
-        platform_domain, DOMAIN, f"{DOMAIN}_{device_id}_{key}"
+        platform_domain, DOMAIN, unique_id(device_id, key)
     ) or ent_reg.async_get_entity_id(
         platform_domain, MQTT_DOMAIN, mqtt_unique_id(device_id, key)
     )

@@ -204,7 +204,7 @@
           }
         },
         "progress": {
-          "wait_for_pc": "Ga nu naar `{title}` en klik op **Toestaan** in de melding van Teams HA Link. Die wacht ongeveer 25 seconden."
+          "wait_for_pc_and_move": "Ga nu naar `{title}` en klik op **Toestaan** in de melding van Teams HA Link. Die wacht ongeveer 25 seconden. Daarna kan het verplaatsen van de entiteiten tot anderhalve minuut duren: laat dit venster open."
         },
         "error": {
           "no_state": "Home Assistant heeft de instellingen van de app nog niet gezien. Zorg dat de app draait en verbonden is en probeer het opnieuw.",
@@ -217,7 +217,8 @@
           "stale": "De instellingen van de app veranderden tijdens het vragen. Probeer het opnieuw.",
           "not_allowed": "De app laat Home Assistant deze instelling niet wijzigen.",
           "invalid": "De app weigerde het verzoek als ongeldig. Werk deze integratie en de app bij en probeer het opnieuw.",
-          "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw."
+          "not_applied": "De app zei ja, maar zijn instellingen tonen de wijziging niet. Probeer het zo opnieuw.",
+          "migration_incomplete": "De entiteiten zijn (nog) niet verplaatst; het logboek van Home Assistant zegt waarom. Als de app MQTT-discovery heeft uitgezet, probeert de integratie het binnen een minuut zelf opnieuw. Je kunt ook op Verzenden klikken om het nu opnieuw te proberen."
         },
         "abort": {
           "pc_not_loaded": "De integratie-entry van deze pc is niet geladen. Probeer het opnieuw zodra hij geladen is.",
