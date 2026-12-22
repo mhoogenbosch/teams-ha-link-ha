@@ -1,0 +1,47 @@
+send_toast:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          filter:
+            integration: teams_ha_link
+    message:
+      required: true
+      example: "Someone is at the front door"
+      selector:
+        text:
+          multiline: true
+    title:
+      example: "Doorbell"
+      selector:
+        text:
+    camera:
+      selector:
+        entity:
+          filter:
+            domain: camera
+    buttons:
+      example: '["Open door", "Ignore"]'
+      selector:
+        object:
+          multiple: true
+          label_field: title
+          description_field: id
+          translation_key: buttons
+          fields:
+            title:
+              required: true
+              selector:
+                text:
+            id:
+              selector:
+                text:
+    timeout:
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 300
+          unit_of_measurement: s
+          mode: box

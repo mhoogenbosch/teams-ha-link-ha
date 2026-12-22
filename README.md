@@ -41,6 +41,10 @@ on top of that. It never replaces or copies the app's own entities.
   checked fields only), the latest release and the state of all the PC's entities. PC
   names, device names, person names and device ids are removed, also inside entity ids
   (values of one or two characters are only removed from name fields, not from other text).
+- **Toast with a camera picture and buttons.** The action `teams_ha_link.send_toast`
+  shows a toast with an optional camera snapshot and up to three buttons, and returns the
+  clicked button (app 0.2.0 or newer); see
+  [Toast with a camera picture and buttons](#toast-with-a-camera-picture-and-buttons).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in
@@ -176,6 +180,82 @@ Lowers chosen media players during a meeting and raises them again afterwards, u
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmhoogenbosch%2Fteams-ha-link-ha%2Fmain%2Fblueprints%2Fautomation%2Fteams_ha_link%2Flower_media_volume_during_meetings.yaml)
 
 Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/blueprints/automation/teams_ha_link/lower_media_volume_during_meetings.yaml`
+
+## Toast with a camera picture and buttons
+
+The action **`teams_ha_link.send_toast`** shows a toast on one PC, with an optional
+camera picture and up to three buttons, and answers with the button that was clicked.
+It needs app 0.2.0 or newer (the app announces `toast_rich`); with an older app, or one
+that is offline, the action stops with a clear error instead of sending.
+
+| Field | | |
+|---|---|---|
+| `device_id` | required | The PC: its Teams HA Link device (the one with the triggers). |
+| `message` | required | The text. |
+| `title` | optional | The title. |
+| `camera` | optional | A camera entity. Home Assistant takes the snapshot itself and sends the picture, never a link. It is scaled to at most 768 px as a JPEG, so the message stays far below the app's 512 KiB limit. Empty or `none` means no picture. If the camera gives no picture, the toast is sent without one and a warning is logged. |
+| `buttons` | optional | Up to three buttons: a plain list of titles, or `{title, id}` pairs. A title has at most 40 characters, an id 1-32 of `a-z 0-9 _`. Without an id it is made from the title: "Open door" becomes `open_door`. |
+| `timeout` | optional | Seconds the toast waits for a click, 5-300, default 30. |
+
+**The answer.** Called with `response_variable`, the action waits for the toast to end and
+returns `{"id", "button", "reason"}`:
+
+| `reason` | `button` | Meaning |
+|---|---|---|
+| `clicked` | a button id | That button was clicked. |
+| `clicked` | `null` | The toast itself was clicked. |
+| `dismissed` | `null` | Closed with the X. |
+| `timeout` | `null` | Nobody reacted in time. With Do not disturb on, the toast goes straight to the notification centre, and a click from there may not reach the app: then this is `timeout` too. |
+| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, or the app quit while it waited. |
+| `invalid` | `null` | The app refused the request. |
+| `no_answer` | `null` | No answer within the timeout plus 15 seconds (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. |
+
+Without `response_variable` the action returns at once. Either way, the same answer also
+fires the event **`teams_ha_link_toast_result`** with `device_id` (the PC's device), `id`,
+`button` and `reason`, exactly once per toast. Use it to react in another automation, or
+with `wait_for_trigger`, without keeping a script busy.
+
+**Privacy.** The picture also shows while the screen is shared, and possibly on the lock
+screen. Leave the camera out during a meeting or while the PC is locked, as below.
+
+**Example: the doorbell.** A toast with the camera picture and *Open door* / *Ignore*;
+the door opens only on *Open door*. Anyone at that PC can click it, so only use this on a
+PC you trust with the door.
+
+```yaml
+alias: Doorbell toast on the office PC
+mode: single
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.front_door_ding
+    to: "on"
+actions:
+  - action: teams_ha_link.send_toast
+    data:
+      device_id: 0123456789abcdef0123456789abcdef  # pick the PC in the editor
+      title: Doorbell
+      message: Someone is at the front door
+      # No picture while in a meeting (screen sharing) or locked.
+      camera: >-
+        {{ 'camera.front_door'
+           if is_state('binary_sensor.office_pc_in_meeting', 'off')
+           and is_state('binary_sensor.office_pc_session_locked', 'off')
+           else none }}
+      buttons:
+        - title: Open door
+          id: open
+        - title: Ignore
+          id: ignore
+      timeout: 30
+    response_variable: toast
+  - if:
+      - condition: template
+        value_template: "{{ toast.reason == 'clicked' and toast.button == 'open' }}"
+    then:
+      - action: lock.unlock
+        target:
+          entity_id: lock.front_door
+```
 
 ## Dashboard card example
 

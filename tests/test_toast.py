@@ -1,0 +1,720 @@
+"""The action teams_ha_link.send_toast: a toast with a camera image and buttons (#12)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from datetime import timedelta
+import io
+import json
+import logging
+from pathlib import Path
+import random
+import sys
+import types
+from typing import Any
+from unittest.mock import AsyncMock, patch
+
+from PIL import Image
+import pytest
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_mqtt_message,
+    async_fire_time_changed,
+)
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.typing import MqttMockHAClient
+import voluptuous as vol
+
+from custom_components.teams_ha_link.const import (
+    CONF_DEVICE_ID,
+    CONF_ENTRY_TYPE,
+    DOMAIN,
+    ENTRY_TYPE_PC,
+)
+from custom_components.teams_ha_link.services import SEND_TOAST_SCHEMA, toast_buttons
+from custom_components.teams_ha_link.toast import (
+    ANSWER_MARGIN,
+    EVENT_TOAST_RESULT,
+    IMAGE_BUDGET,
+    IMAGE_MAX_SIDE,
+    MAX_RICH_PAYLOAD,
+    ToastButton,
+    async_camera_snapshot,
+    parse_result,
+    rich_payload,
+    shrink_image,
+)
+from homeassistant.core import HomeAssistant, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import device_registry as dr, selector
+from homeassistant.util.dt import utcnow
+from homeassistant.util.yaml import load_yaml_dict
+
+from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, info_payload, release
+
+BASE = f"teamshalink/{DEVICE_ID}"
+RICH_TOPIC = f"{BASE}/toast/rich"
+RESULT_TOPIC = f"{BASE}/toast/result"
+FEATURES = ["in_meeting", "toast", "toast_rich"]
+
+
+# --- Pure helpers -------------------------------------------------------------------
+
+
+def _jpeg(width: int, height: int, *, noise: bool = False, mode: str = "RGB") -> bytes:
+    img = Image.new(
+        mode, (width, height), "red" if mode != "RGBA" else (255, 0, 0, 128)
+    )
+    if noise:
+        rng = random.Random(12)
+        img = Image.frombytes(mode, (width, height), rng.randbytes(width * height * 3))
+    out = io.BytesIO()
+    img.save(out, format="PNG" if noise or mode == "RGBA" else "JPEG")
+    return out.getvalue()
+
+
+def test_payload_shape() -> None:
+    buttons = [ToastButton("open", "Open door"), ToastButton("ignore", "Ignore")]
+    data = json.loads(
+        rich_payload(
+            "abc",
+            "Someone rang",
+            title="Doorbell",
+            buttons=buttons,
+            timeout=30,
+            image=b"\xff\xd8jpeg",
+        )
+    )
+    assert data == {
+        "id": "abc",
+        "message": "Someone rang",
+        "title": "Doorbell",
+        "image": base64.b64encode(b"\xff\xd8jpeg").decode(),
+        "buttons": [
+            {"id": "open", "title": "Open door"},
+            {"id": "ignore", "title": "Ignore"},
+        ],
+        "timeout": 30,
+    }
+    # Only what is there: no title, image or buttons keys when absent.
+    plain = json.loads(
+        rich_payload("x", "m", title=None, buttons=[], timeout=5, image=None)
+    )
+    assert plain == {"id": "x", "message": "m", "timeout": 5}
+
+
+def test_payload_cuts_text_and_replaces_lone_surrogates() -> None:
+    data = json.loads(
+        rich_payload(
+            "x", "a\ud800" * 900, title="t" * 500, buttons=[], timeout=30, image=None
+        )
+    )
+    assert len(data["message"]) == 1000
+    assert "\ud800" not in data["message"]
+    assert len(data["title"]) == 120
+
+
+def test_payload_size_cap() -> None:
+    with pytest.raises(ValueError):
+        rich_payload(
+            "x", "m", title=None, buttons=[], timeout=30, image=b"0" * MAX_RICH_PAYLOAD
+        )
+
+
+def test_shrink_image_scales_down_to_a_jpeg() -> None:
+    out = shrink_image(_jpeg(3840, 2160))
+    with Image.open(io.BytesIO(out)) as img:
+        assert img.format == "JPEG"
+        assert max(img.size) == IMAGE_MAX_SIDE
+        assert img.size == (768, 432)
+    assert len(out) <= IMAGE_BUDGET
+
+
+def test_shrink_image_keeps_a_small_picture_small() -> None:
+    out = shrink_image(_jpeg(320, 240))
+    with Image.open(io.BytesIO(out)) as img:
+        assert img.size == (320, 240)
+
+
+def test_shrink_image_converts_transparency() -> None:
+    out = shrink_image(_jpeg(800, 800, mode="RGBA"))
+    with Image.open(io.BytesIO(out)) as img:
+        assert img.mode == "RGB"
+
+
+def test_shrink_image_stays_within_budget_for_noise() -> None:
+    """Noise does not compress: lower quality and then a smaller size keep it in budget."""
+    raw = _jpeg(1600, 1600, noise=True)
+    out = shrink_image(raw)
+    assert len(out) <= IMAGE_BUDGET
+    payload = rich_payload("x", "m", title=None, buttons=[], timeout=30, image=out)
+    assert len(payload) < MAX_RICH_PAYLOAD * 3 // 4
+
+
+def test_shrink_image_refuses_what_is_no_image() -> None:
+    with pytest.raises(ValueError):
+        shrink_image(b"<html>not a picture</html>")
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (b'{"id":"a","button":"open","reason":"clicked"}', ("a", "open", "clicked")),
+        (b'{"id":"a","button":null,"reason":"timeout"}', ("a", None, "timeout")),
+        (b'{"id":"a","reason":"dismissed"}', ("a", None, "dismissed")),
+        (
+            b'{"id":"a","button":null,"reason":"some_new_reason"}',
+            ("a", None, "some_new_reason"),
+        ),
+        (b"", None),
+        (b"not json", None),
+        (b"[1]", None),
+        (b'{"button":null,"reason":"timeout"}', None),
+        (b'{"id":5,"button":null,"reason":"timeout"}', None),
+        (b'{"id":"a","button":null,"reason":"Timeout!"}', None),
+        (b'{"id":"a","button":"Open","reason":"clicked"}', None),
+        (b'{"id":"a","button":3,"reason":"clicked"}', None),
+        (b'{"id":"a","reason":"timeout","x":"' + b"y" * 2000 + b'"}', None),
+    ],
+)
+def test_parse_result(payload: bytes, expected: Any) -> None:
+    assert parse_result(payload) == expected
+
+
+def test_button_ids_are_made_from_titles() -> None:
+    raw = SEND_TOAST_SCHEMA(
+        {
+            "device_id": "x",
+            "message": "m",
+            "buttons": [
+                "Open door",
+                {"title": "Ignore", "id": "open_door_2"},
+                "Open door",
+            ],
+        }
+    )["buttons"]
+    assert toast_buttons(raw) == [
+        ToastButton("open_door", "Open door"),
+        ToastButton("open_door_2", "Ignore"),
+        ToastButton("open_door_3", "Open door"),
+    ]
+    assert toast_buttons([{"title": "!!!"}, {"title": "Doe 🚪 open"}]) == [
+        ToastButton("button_1", "!!!"),
+        ToastButton("doe_open", "Doe 🚪 open"),
+    ]
+
+
+def test_duplicate_button_ids_are_refused() -> None:
+    with pytest.raises(ServiceValidationError) as err:
+        toast_buttons([{"title": "A", "id": "a"}, {"title": "B", "id": "a"}])
+    assert err.value.translation_key == "duplicate_button_id"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"buttons": ["a", "b", "c", "d"]},
+        {"buttons": [{"title": "x" * 41}]},
+        {"buttons": [{"title": "  "}]},
+        {"buttons": [{"title": "A", "id": "Open"}]},
+        {"buttons": [{"title": "A", "id": "a" * 33}]},
+        {"buttons": [{"title": "A", "url": "http://x"}]},
+        {"timeout": 4},
+        {"timeout": 301},
+        {"camera": "light.kitchen"},
+    ],
+)
+def test_schema_refuses(data: dict[str, Any]) -> None:
+    with pytest.raises(vol.Invalid):
+        SEND_TOAST_SCHEMA({"device_id": "x", "message": "m", **data})
+
+
+def test_schema_defaults() -> None:
+    data = SEND_TOAST_SCHEMA({"device_id": "x", "message": "m"})
+    assert data["buttons"] == []
+    assert data["timeout"] == 30
+
+
+@pytest.mark.parametrize("camera", [None, ""])
+def test_schema_no_camera(camera: str | None) -> None:
+    """A template that renders `none` or nothing means: no picture."""
+    data = SEND_TOAST_SCHEMA({"device_id": "x", "message": "m", "camera": camera})
+    assert data["camera"] is None
+
+
+# --- The action -----------------------------------------------------------------------
+
+
+async def _setup(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    features: list[str] | None = FEATURES,
+) -> str:
+    """Set up the PC; return the id of its device in Home Assistant."""
+    aioclient_mock.get(RELEASES_URL, json=[release("v0.2.0")])
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    if features is not None:
+        async_fire_mqtt_message(
+            hass, INFO_TOPIC, info_payload(version="0.2.0", features=features)
+        )
+        await hass.async_block_till_done()
+    (device,) = dr.async_get(hass).async_get_devices(identifiers={(DOMAIN, DEVICE_ID)})
+    return device.id
+
+
+def _call(
+    hass: HomeAssistant, data: dict[str, Any], *, response: bool = True
+) -> asyncio.Task:
+    return hass.async_create_task(
+        hass.services.async_call(
+            DOMAIN, "send_toast", data, blocking=True, return_response=response
+        )
+    )
+
+
+def _rich_payloads(mqtt_mock: MqttMockHAClient) -> list[dict[str, Any]]:
+    return [
+        json.loads(call.args[1])
+        for call in mqtt_mock.async_publish.call_args_list
+        if call.args[0] == RICH_TOPIC
+    ]
+
+
+async def _wait_published(mqtt_mock: MqttMockHAClient, count: int) -> list[dict]:
+    for _ in range(200):
+        if len(payloads := _rich_payloads(mqtt_mock)) >= count:
+            return payloads
+        await asyncio.sleep(0)
+    raise AssertionError(
+        f"expected {count} toasts, got {len(_rich_payloads(mqtt_mock))}"
+    )
+
+
+def _answer(
+    hass: HomeAssistant, toast_id: str, button: str | None, reason: str
+) -> None:
+    async_fire_mqtt_message(
+        hass,
+        RESULT_TOPIC,
+        json.dumps({"id": toast_id, "button": button, "reason": reason}),
+    )
+
+
+async def test_send_toast_returns_the_clicked_button(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    task = _call(
+        hass,
+        {
+            "device_id": device,
+            "title": "Doorbell",
+            "message": "Someone is at the door",
+            "buttons": ["Open door", "Ignore"],
+            "timeout": 20,
+        },
+    )
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    assert payload == {
+        "id": payload["id"],
+        "title": "Doorbell",
+        "message": "Someone is at the door",
+        "buttons": [
+            {"id": "open_door", "title": "Open door"},
+            {"id": "ignore", "title": "Ignore"},
+        ],
+        "timeout": 20,
+    }
+    assert len(payload["id"]) == 32
+    call = next(
+        c for c in mqtt_mock.async_publish.call_args_list if c.args[0] == RICH_TOPIC
+    )
+    assert call.args[2:] == (0, False)  # QoS 0, never retained
+
+    # `duplicate` is ignored: the waiting toast answers for itself.
+    _answer(hass, payload["id"], None, "duplicate")
+    await asyncio.sleep(0)
+    assert not task.done()
+    _answer(hass, payload["id"], "open_door", "clicked")
+    response = await task
+    assert response == {"id": payload["id"], "button": "open_door", "reason": "clicked"}
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    assert events[0].data == {"device_id": device, **response}
+
+    # A second answer for the same id is late: nothing happens.
+    _answer(hass, payload["id"], "ignore", "clicked")
+    await hass.async_block_till_done()
+    assert len(events) == 1
+
+
+async def test_concurrent_toasts_each_get_their_own_answer(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    first = _call(hass, {"device_id": device, "message": "one", "buttons": ["A"]})
+    second = _call(hass, {"device_id": device, "message": "two", "buttons": ["B"]})
+    third = _call(hass, {"device_id": device, "message": "three"})
+    payloads = await _wait_published(mqtt_mock, 3)
+    ids = {p["message"]: p["id"] for p in payloads}
+    assert len(set(ids.values())) == 3
+
+    # Answers in another order than sent; a foreign button and an unknown id are ignored.
+    _answer(hass, ids["one"], "b", "clicked")
+    _answer(hass, "someone_else", None, "dismissed")
+    _answer(hass, ids["three"], None, "dismissed")
+    _answer(hass, ids["two"], "b", "clicked")
+    assert await second == {"id": ids["two"], "button": "b", "reason": "clicked"}
+    assert await third == {"id": ids["three"], "button": None, "reason": "dismissed"}
+    assert not first.done()
+    _answer(hass, ids["one"], None, "suppressed")
+    assert await first == {"id": ids["one"], "button": None, "reason": "suppressed"}
+
+
+async def test_no_answer_after_the_timeout(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """The app drops a toast over its pre-limit without any answer: never hang."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    task = _call(hass, {"device_id": device, "message": "m", "timeout": 10})
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=10 + ANSWER_MARGIN - 1))
+    await asyncio.sleep(0)
+    assert not task.done()
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=10 + ANSWER_MARGIN + 1))
+    assert await task == {"id": payload["id"], "button": None, "reason": "no_answer"}
+    await hass.async_block_till_done()
+    assert [e.data["reason"] for e in events] == ["no_answer"]
+
+    # A late answer is dropped.
+    _answer(hass, payload["id"], None, "timeout")
+    await hass.async_block_till_done()
+    assert len(events) == 1
+
+
+async def test_without_response_data_the_answer_is_an_event(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    assert (
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {
+                "device_id": device,
+                "message": "m",
+                "buttons": [{"title": "Ok", "id": "ok"}],
+            },
+            blocking=True,
+        )
+        is None
+    )
+    (payload,) = _rich_payloads(mqtt_mock)
+    _answer(hass, payload["id"], "ok", "clicked")
+    await hass.async_block_till_done()
+    assert [e.data for e in events] == [
+        {"device_id": device, "id": payload["id"], "button": "ok", "reason": "clicked"}
+    ]
+
+
+async def test_unload_ends_waiting_toasts(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    task = _call(hass, {"device_id": device, "message": "m"})
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    toasts = pc_entry.runtime_data.toasts
+    assert toasts.pending_count == 1
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    assert await task == {"id": payload["id"], "button": None, "reason": "no_answer"}
+    assert toasts.pending_count == 0
+
+    # The subscription is gone, and so is the deadline: nothing fires later.
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    _answer(hass, payload["id"], None, "timeout")
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=400))
+    await hass.async_block_till_done()
+    assert events == []
+
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
+        )
+    assert err.value.translation_key == "pc_not_loaded"
+
+
+@pytest.mark.parametrize(
+    ("features", "availability", "key"),
+    [
+        (["in_meeting", "toast"], "online", "toast_rich_unsupported"),
+        (None, "online", "toast_rich_unsupported"),
+        (FEATURES, "offline", "pc_offline"),
+    ],
+)
+async def test_gating(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    features: list[str] | None,
+    availability: str,
+    key: str,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, features)
+    async_fire_mqtt_message(hass, f"{BASE}/availability", availability)
+    await hass.async_block_till_done()
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
+        )
+    assert err.value.translation_key == key
+    assert _rich_payloads(mqtt_mock) == []
+
+
+async def test_online_again_after_offline(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    async_fire_mqtt_message(hass, f"{BASE}/availability", "offline")
+    async_fire_mqtt_message(hass, f"{BASE}/availability", "garbage")
+    await hass.async_block_till_done()
+    assert pc_entry.runtime_data.toasts.online is False
+    async_fire_mqtt_message(hass, f"{BASE}/availability", "online")
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
+    )
+    assert len(_rich_payloads(mqtt_mock)) == 1
+
+
+async def test_unknown_device_and_empty_message(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    other = MockConfigEntry(domain="other")
+    other.add_to_hass(hass)
+    foreign = dr.async_get(hass).async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("other", "x")}
+    )
+    for device_id in ("nope", foreign.id):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(
+                DOMAIN,
+                "send_toast",
+                {"device_id": device_id, "message": "m"},
+                blocking=True,
+            )
+        assert err.value.translation_key == "unknown_pc"
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "send_toast", {"device_id": device, "message": "  "}, blocking=True
+        )
+    assert err.value.translation_key == "empty_toast_message"
+    assert _rich_payloads(mqtt_mock) == []
+
+
+async def test_other_pc_entry_is_not_used(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """The toast goes to the picked PC's topic only."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    second = MockConfigEntry(
+        domain=DOMAIN,
+        title="Teams HA Link (other)",
+        unique_id="other_pc",
+        data={CONF_ENTRY_TYPE: ENTRY_TYPE_PC, CONF_DEVICE_ID: "other_pc"},
+    )
+    second.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
+    )
+    topics = [c.args[0] for c in mqtt_mock.async_publish.call_args_list]
+    assert RICH_TOPIC in topics
+    assert "teamshalink/other_pc/toast/rich" not in topics
+
+
+async def test_camera_picture_is_sent_as_bytes(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    snapshot = AsyncMock(return_value=b"\xff\xd8small jpeg")
+    with patch(
+        "custom_components.teams_ha_link.services.async_camera_snapshot", snapshot
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.front_door"},
+            blocking=True,
+        )
+    snapshot.assert_awaited_once_with(hass, "camera.front_door")
+    (payload,) = _rich_payloads(mqtt_mock)
+    assert base64.b64decode(payload["image"]) == b"\xff\xd8small jpeg"
+
+
+async def test_camera_failure_sends_without_picture(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    with (
+        caplog.at_level(logging.WARNING),
+        patch(
+            "custom_components.teams_ha_link.services.async_camera_snapshot",
+            AsyncMock(side_effect=HomeAssistantError("Unable to get image")),
+        ),
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.front_door"},
+            blocking=True,
+        )
+    (payload,) = _rich_payloads(mqtt_mock)
+    assert "image" not in payload
+    assert "No image from camera.front_door" in caplog.text
+
+
+async def test_camera_snapshot_uses_the_camera_integration(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real helper: camera.async_get_image, then shrunk in the executor.
+
+    The camera integration needs PyTurboJPEG and numpy, which the test environments do
+    not have, so a stand-in module with the same function is used.
+    """
+    calls: list[str] = []
+    picture = _jpeg(1920, 1080)
+
+    async def async_get_image(hass_: HomeAssistant, entity_id: str) -> Any:
+        calls.append(entity_id)
+        if entity_id == "camera.broken":
+            raise HomeAssistantError("Unable to get image")
+        content = b"garbage" if entity_id == "camera.garbage" else picture
+        return types.SimpleNamespace(content_type="image/jpeg", content=content)
+
+    stand_in = types.ModuleType("homeassistant.components.camera")
+    stand_in.async_get_image = async_get_image
+    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", stand_in)
+    monkeypatch.setattr(
+        sys.modules["homeassistant.components"], "camera", stand_in, raising=False
+    )
+
+    out = await async_camera_snapshot(hass, "camera.front_door")
+    with Image.open(io.BytesIO(out)) as img:
+        assert img.size == (768, 432)
+    with pytest.raises(HomeAssistantError):
+        await async_camera_snapshot(hass, "camera.broken")
+    with pytest.raises(HomeAssistantError):
+        await async_camera_snapshot(hass, "camera.garbage")
+    assert calls == ["camera.front_door", "camera.broken", "camera.garbage"]
+
+
+async def test_mqtt_not_connected(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    with (
+        patch(
+            "custom_components.teams_ha_link.services.mqtt.is_connected",
+            return_value=False,
+        ),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call(
+            DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
+        )
+    assert err.value.translation_key == "mqtt_not_connected"
+    assert _rich_payloads(mqtt_mock) == []
+
+
+# --- services.yaml and translations ------------------------------------------------
+
+
+async def test_services_yaml_and_translations(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    await _setup(hass, pc_entry, aioclient_mock)
+    assert (
+        hass.services.supports_response(DOMAIN, "send_toast")
+        is SupportsResponse.OPTIONAL
+    )
+    root = Path(__file__).parent.parent / "custom_components" / DOMAIN
+    fields = load_yaml_dict(str(root / "services.yaml"))["send_toast"]["fields"]
+    assert set(fields) == {
+        "device_id",
+        "message",
+        "title",
+        "camera",
+        "buttons",
+        "timeout",
+    }
+    for field in fields.values():
+        selector.validate_selector(field["selector"])
+
+    keys = {
+        "unknown_pc",
+        "pc_not_loaded",
+        "toast_rich_unsupported",
+        "pc_offline",
+        "mqtt_not_connected",
+        "duplicate_button_id",
+        "empty_toast_message",
+    }
+    for lang in ("en", "nl"):
+        strings = json.loads(
+            (root / "translations" / f"{lang}.json").read_text(encoding="utf-8")
+        )
+        service = strings["services"]["send_toast"]
+        assert service["name"]
+        assert service["description"]
+        assert set(service["fields"]) == set(fields)
+        assert all(f["name"] and f["description"] for f in service["fields"].values())
+        assert set(strings["selector"]["buttons"]["fields"]) == {"title", "id"}
+        assert keys <= set(strings["exceptions"])

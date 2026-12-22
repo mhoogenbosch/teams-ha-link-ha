@@ -89,6 +89,14 @@ URL. The app decodes the image with a memory-safe decoder and runs nothing on a 
   lock screen. The integration should advise (or offer) a check on `in_meeting` and
   `session_locked` before it sends a camera picture.
 
+**Integration side as built** (#12): the action `teams_ha_link.send_toast` with
+`device_id`, `message`, `title`, `camera`, `buttons` and `timeout`. Each call gets a
+fresh id (32 hex characters) and waits at most the toast's timeout plus 15 s, then
+answers `no_answer`: a request over the app's pre-limit gets no answer at all. The
+snapshot is re-encoded as a JPEG of at most 768 px and 256 KiB. Every toast ends in one
+answer, returned as response data and fired as the event `teams_ha_link_toast_result`;
+`duplicate` is ignored and a late answer is dropped. See the README.
+
 ## 3. Managing app settings from Home Assistant
 
 Goal: one options flow for home gateway MACs, auto-mute on lock, toast behaviour while

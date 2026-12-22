@@ -20,7 +20,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     APP_MODEL,
@@ -57,11 +58,15 @@ from .migration import (
 )
 from .models import AppInfo, parse_info
 from .seen import async_remember_info
+from .services import async_setup_services
+from .toast import RichToasts
 
 _LOGGER = logging.getLogger(__name__)
 
 PC_PLATFORMS: list[Platform] = [Platform.UPDATE]
 PERSON_PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 @dataclass
@@ -78,6 +83,8 @@ class PcData:
     settings: ManagedSettings | None = None
     # The migration from MQTT discovery (#23 part C); None only outside a loaded entry.
     migration: PcMigration | None = None
+    # Rich toasts and their answers (#12); None only outside a loaded entry.
+    toasts: RichToasts | None = None
     _listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @callback
@@ -105,6 +112,12 @@ type TeamsHaLinkConfigEntry = ConfigEntry[PcData | None]
 def is_person_entry(entry: ConfigEntry) -> bool:
     """Return True for a person-aggregate entry, False for a PC entry."""
     return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_PERSON
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the actions, once for all entries."""
+    async_setup_services(hass)
+    return True
 
 
 # Setup and unload return a boolean, not None (#22 N5). Home Assistant 2026.12 wants None
@@ -151,28 +164,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
         via_device_id=mqtt_device.id if mqtt_device else None,
     )
 
-    @callback
-    def device_registry_updated(
-        event: Event[dr.EventDeviceRegistryUpdatedData],
-    ) -> None:
-        if data.owns_entities:
-            # Discovery turned back on in the app: no link to its duplicate device.
-            return
-        if (mqtt_dev := find_mqtt_device(hass, device_id)) is None:
-            return
-        current = dev_reg.async_get(companion.id)
-        if current is not None and current.via_device_id != mqtt_dev.id:
-            dev_reg.async_update_device(companion.id, via_device_id=mqtt_dev.id)
+    _async_follow_mqtt_device(hass, entry, data, companion.id)
 
-    # Always listen: the MQTT device can also be removed and recreated (with a
-    # new id) while this entry is loaded, not only appear after setup.
-    entry.async_on_unload(
-        hass.bus.async_listen(
-            dr.EVENT_DEVICE_REGISTRY_UPDATED,
-            device_registry_updated,
-            event_filter=_is_device_created_or_updated,
-        )
-    )
+    await _async_setup_toasts(hass, entry, data, companion.id)
 
     entry.async_on_unload(
         data.async_add_listener(
@@ -230,6 +224,49 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
 
     await hass.config_entries.async_forward_entry_setups(entry, data.platforms)
     return True
+
+
+@callback
+def _async_follow_mqtt_device(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData, companion_id: str
+) -> None:
+    """Keep the companion device linked to the app's MQTT device, whenever it appears."""
+    dev_reg = dr.async_get(hass)
+
+    @callback
+    def device_registry_updated(
+        event: Event[dr.EventDeviceRegistryUpdatedData],
+    ) -> None:
+        if data.owns_entities:
+            # Discovery turned back on in the app: no link to its duplicate device.
+            return
+        if (mqtt_dev := find_mqtt_device(hass, data.device_id)) is None:
+            return
+        current = dev_reg.async_get(companion_id)
+        if current is not None and current.via_device_id != mqtt_dev.id:
+            dev_reg.async_update_device(companion_id, via_device_id=mqtt_dev.id)
+
+    # Always listen: the MQTT device can also be removed and recreated (with a
+    # new id) while this entry is loaded, not only appear after setup.
+    entry.async_on_unload(
+        hass.bus.async_listen(
+            dr.EVENT_DEVICE_REGISTRY_UPDATED,
+            device_registry_updated,
+            event_filter=_is_device_created_or_updated,
+        )
+    )
+
+
+async def _async_setup_toasts(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData, ha_device_id: str
+) -> None:
+    """Listen to the answers of rich toasts (#12), matched per toast id.
+
+    Unloading the entry ends every waiting toast with `no_answer`.
+    """
+    toasts = RichToasts(hass, data.device_id, ha_device_id)
+    entry.async_on_unload(await toasts.async_subscribe())
+    data.toasts = toasts
 
 
 async def _async_migration_store(
