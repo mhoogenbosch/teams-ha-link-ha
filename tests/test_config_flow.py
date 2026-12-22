@@ -284,6 +284,59 @@ async def test_manual_uses_cached_info(hass: HomeAssistant) -> None:
     assert result["data"][CONF_DEVICE_ID] == DEVICE_ID
 
 
+@pytest.mark.parametrize("source", ["cache", "discovery_flow"])
+async def test_manual_pick_of_a_pc_that_cleared_its_info(
+    hass: HomeAssistant, source: str
+) -> None:
+    """#22 L5: a PC that clears its info while the dialog is open cannot be picked."""
+    if source == "cache":
+        async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    else:
+        await _discover(hass, info_payload())
+        hass.data.pop(DATA_SEEN)  # only the flow in progress knows the PC now
+    with _patch_mqtt_ready(), _patch_scan_unused():
+        result = await _start_pc_step(hass)
+    assert _options(result) == [DEVICE_ID]
+
+    # Remove app data on the PC while the dialog is open.
+    await _discover(hass, "")
+    assert _discovery_flows(hass) == []
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "pc_gone"
+    assert hass.config_entries.async_entries(DOMAIN) == []
+
+
+async def test_manual_pick_uses_the_latest_info(hass: HomeAssistant) -> None:
+    """A PC that sent new info while the dialog is open is added with that info."""
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload()))
+    with _patch_mqtt_ready(), _patch_scan_unused():
+        result = await _start_pc_step(hass)
+    async_remember_info(hass, DEVICE_ID, parse_info(info_payload(protocol=2)))
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "unsupported_protocol"
+
+
+async def test_manual_pick_of_a_scanned_pc(hass: HomeAssistant) -> None:
+    """A PC that only the live scan saw is not in the cache: it can still be picked."""
+    with (
+        _patch_mqtt_ready(),
+        _patch_scan({DEVICE_ID: parse_info(info_payload())}),
+    ):
+        result = await _start_pc_step(hass)
+    assert DEVICE_ID not in async_seen_infos(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE_ID: DEVICE_ID}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
 async def test_manual_uses_discovery_flow_in_progress(hass: HomeAssistant) -> None:
     discovered = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": SOURCE_MQTT}, data=discovery(info_payload())

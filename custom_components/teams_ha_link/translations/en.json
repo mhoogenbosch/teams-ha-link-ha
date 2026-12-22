@@ -47,7 +47,8 @@
       "no_devices_found": "No PC with Teams HA Link was found on MQTT. Check that the app is running and connected to the same broker.",
       "mqtt_not_available": "The MQTT integration is not set up or not running.",
       "no_pcs_configured": "Add at least one PC first.",
-      "too_many_discoveries": "Too many PCs are waiting to be added. Add or ignore some of them first."
+      "too_many_discoveries": "Too many PCs are waiting to be added. Add or ignore some of them first.",
+      "pc_gone": "This PC no longer announces Teams HA Link on MQTT: it cleared its info message while this dialog was open, for example after **Remove app data**. Start again to see the PCs that are there now."
     }
   },
   "options": {
