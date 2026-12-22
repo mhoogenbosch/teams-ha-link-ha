@@ -61,6 +61,8 @@ ISSUE_PC_REMOVED: Final = "pc_removed"
 ISSUE_MIGRATE: Final = "migrate_entities"
 ISSUE_REMOTE_DISABLED: Final = "remote_settings_disabled"
 ISSUE_DISCOVERY_BACK_ON: Final = "discovery_back_on"
+# A migration that waits too long on MQTT entities that are still loaded (#29).
+ISSUE_MIGRATION_WAITING: Final = "migration_waiting"
 # On since the migration itself exists (#23 part C). Was off in part B: turning the app's
 # discovery off without the migration would have left the PC without entities.
 MIGRATION_OFFERED: Final = True

@@ -261,6 +261,10 @@
     "remote_settings_disabled": {
       "title": "Home Assistant mag de instellingen van {title} niet wijzigen",
       "description": "De app op `{title}` laat Home Assistant zijn instellingen niet wijzigen, dus de entiteiten kunnen niet naar deze integratie. Zet daarvoor in het venster van de app **Home Assistant mag MQTT-discovery aan- of uitzetten (vraagt het je eerst)** aan. Tot dan blijft alles via MQTT werken."
+    },
+    "migration_waiting": {
+      "title": "Verhuizen van de entiteiten van {title} wacht op MQTT",
+      "description": "De app op `{title}` heeft MQTT-discovery uit, maar MQTT heeft nog entiteiten van deze pc geladen, dus het verhuizen naar deze integratie wacht. Niets wat MQTT nog gebruikt wordt verwijderd, en de pc blijft werken via deze MQTT-entiteiten.\n\nNog geladen:\n{entities}\n\nMeestal is een bewaarde (retained) discovery-config van de app niet gewist op de broker (bijvoorbeeld omdat de broker-gebruiker van de pc niet naar de discovery-topics mag schrijven), of publiceert een tweede app met hetzelfde apparaat-id. Zo kom je eruit, kies er één:\n- Zet in het venster van de app **MQTT-discovery** aan, wacht een paar seconden en zet het weer uit: de app wist dan zijn discovery-configs nog een keer.\n- Of wis de achtergebleven bewaarde discovery-configs zelf op de broker, bijvoorbeeld met MQTT Explorer: de topics `homeassistant/+/teamshalink_{device_id}/+/config` (met een ander discovery-voorvoegsel in de app dat voorvoegsel in plaats van `homeassistant`).\n\nDaarna gaat de migratie vanzelf verder, uiterlijk binnen een uur, en verdwijnt deze melding."
     }
   },
   "device_automation": {

@@ -88,6 +88,17 @@ MQTT device plus a companion device.
   itself: on the next message of the app, after a minute and then less often (up to once
   an hour), or on the next start. Nothing is removed or moved while the app's MQTT
   discovery is on.
+- **A migration that keeps waiting.** Entities that MQTT still has loaded are never
+  removed. If the app has discovery off but MQTT keeps entities of the PC loaded for
+  more than about a quarter of an hour, the repair "Moving the entities of *PC* waits
+  for MQTT" lists them. Usually a retained discovery config of the app was not cleared
+  on the broker (see the `write` rule under [Broker security](#broker-security)), or a
+  second app publishes with the same device id. The way out: turn MQTT discovery on and
+  off again in the app's window, so the app clears its discovery configs once more; or
+  clear the leftover retained configs
+  (`homeassistant/<component>/teamshalink_<device_id>/<key>/config`) on the broker
+  yourself, for example with MQTT Explorer. The migration then continues by itself, at
+  the latest within an hour.
 - A PC whose app has MQTT discovery already off gets its entities from this integration
   right away, without a question. Its earlier MQTT entities keep their entity_id,
   registry id and settings here too, as long as Home Assistant still knows them as

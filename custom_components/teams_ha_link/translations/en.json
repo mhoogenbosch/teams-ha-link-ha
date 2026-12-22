@@ -261,6 +261,10 @@
     "remote_settings_disabled": {
       "title": "Home Assistant may not change the settings of {title}",
       "description": "The app on `{title}` does not let Home Assistant change its settings, so its entities cannot move to this integration. To allow it, turn on **Home Assistant may turn MQTT discovery on or off (asks you first)** in the app's window. Until then everything keeps working through MQTT."
+    },
+    "migration_waiting": {
+      "title": "Moving the entities of {title} waits for MQTT",
+      "description": "The app on `{title}` has its MQTT discovery off, but MQTT still has entities of this PC loaded, so moving them to this integration waits. Nothing that MQTT still uses is removed, and the PC keeps working through these MQTT entities.\n\nStill loaded:\n{entities}\n\nUsually a retained discovery config of the app was not cleared on the broker (for example because the PC's broker user may not write to the discovery topics), or a second app publishes with the same device id. To get out of this, do one of these:\n- In the app's window, turn **MQTT discovery** on, wait a few seconds, and turn it off again: the app then clears its discovery configs once more.\n- Or clear the leftover retained discovery configs on the broker yourself, for example with MQTT Explorer: the topics `homeassistant/+/teamshalink_{device_id}/+/config` (with another discovery prefix in the app, that prefix instead of `homeassistant`).\n\nThe migration then continues by itself, at the latest within an hour, and this repair goes away."
     }
   },
   "device_automation": {

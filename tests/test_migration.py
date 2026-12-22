@@ -38,6 +38,7 @@ from custom_components.teams_ha_link.migration import (
     STEP_MOVED,
     STEP_WAITING,
     STORE_KEY,
+    STUCK_AFTER,
     automations_using_mqtt_device,
 )
 from homeassistant.core import CoreState, HomeAssistant
@@ -57,6 +58,7 @@ BASE = f"teamshalink/{DEVICE_ID}"
 ALL_KEYS = [e.key for e in APP_ENTITIES]
 FEATURES = [*ALL_KEYS, "managed_settings", "ha_discovery_setting"]
 MIGRATE = f"migrate_entities_{DEVICE_ID}"
+WAITING = f"migration_waiting_{DEVICE_ID}"
 
 
 def old_entity_id(platform: str, key: str) -> str:
@@ -579,6 +581,164 @@ async def test_loaded_leftovers_are_never_removed_here(
     await _retry(hass)
     _assert_owned(hass, pc_entry)
     _assert_same_ids(hass, before)
+
+
+class Clock:
+    """The migration's clock for the wait on loaded entities, moved by hand.
+
+    Not freezegun: that also stops the event loop's clock, and with it the real
+    (shortened) timeouts the migration awaits.
+    """
+
+    def __init__(self) -> None:
+        self.now = utcnow()
+
+    async def tick(self, hass: HomeAssistant, seconds: float) -> None:
+        """Let `seconds` pass, and any retry planned within them run."""
+        self.now += timedelta(seconds=seconds)
+        async_fire_time_changed(hass, utcnow() + timedelta(seconds=seconds))
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.fixture
+def clock() -> Any:
+    clock = Clock()
+    with patch.object(migration, "utcnow", lambda: clock.now):
+        yield clock
+
+
+def _assert_mqtt_untouched(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> None:
+    """The safety net: loaded MQTT entities stay, and their configs are not cleared."""
+    assert len(migration.mqtt_entities(hass, DEVICE_ID)) == len(APP_ENTITIES)
+    assert not [
+        c
+        for c in mqtt_mock.async_publish.call_args_list
+        if c.args[0].startswith("homeassistant/")
+    ]
+
+
+async def test_waiting_on_loaded_entities_after_a_click_raises_a_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Clock,
+) -> None:
+    """#29: the app said yes, but MQTT keeps its entities loaded (a retained config)."""
+    await discover_app_entities(hass)
+    before = registry_ids(hass)
+    FakeApp(hass, mqtt_mock, remove=None)
+    await _setup(hass, pc_entry, aioclient_mock)
+    issues = ir.async_get(hass)
+    assert await _migrate(hass, pc_entry) is Outcome.MIGRATION_INCOMPLETE
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+
+    # Still waiting at the first retry, before the threshold: no repair yet.
+    await clock.tick(hass, RETRY_DELAY + 1)
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+    _assert_mqtt_untouched(hass, mqtt_mock)
+
+    # The first retry after the threshold raises it, and still removes nothing.
+    await clock.tick(hass, STUCK_AFTER)
+    issue = issues.async_get_issue(DOMAIN, WAITING)
+    assert issue is not None
+    assert not issue.is_fixable
+    assert not issue.is_persistent
+    assert issue.translation_key == "migration_waiting"
+    placeholders = issue.translation_placeholders
+    assert placeholders["title"] == TITLE
+    assert placeholders["device_id"] == DEVICE_ID
+    listed = placeholders["entities"].split("\n")
+    assert len(listed) == 6
+    assert listed[-1] == f"- … (+{len(APP_ENTITIES) - 5})"
+    _assert_mqtt_untouched(hass, mqtt_mock)
+    assert CONF_OWNS_ENTITIES not in pc_entry.data
+
+    # The way out: the leftover configs are cleared. The next retry finishes, and the
+    # repair goes.
+    clear_app_discovery(hass)
+    await hass.async_block_till_done()
+    await clock.tick(hass, RETRY_DELAY_MAX)
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+    _assert_owned(hass, pc_entry)
+    _assert_same_ids(hass, before)
+
+
+async def test_waiting_on_loaded_entities_by_itself_raises_a_repair(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Clock,
+) -> None:
+    """#29, automatic path: discovery already off in the app, no click, no other repair."""
+    await discover_app_entities(hass)
+    app = FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(discovery=False))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    issues = ir.async_get(hass)
+    assert pc_entry.runtime_data.migration.record["step"] == STEP_WAITING
+    assert issues.async_get_issue(DOMAIN, MIGRATE) is None
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+
+    await clock.tick(hass, RETRY_DELAY + 1)
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+    await clock.tick(hass, STUCK_AFTER)
+    assert issues.async_get_issue(DOMAIN, WAITING) is not None
+    _assert_mqtt_untouched(hass, mqtt_mock)
+    assert app.requests == []
+
+    # Unloading the entry clears it; the record stays for the next setup.
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+    _assert_mqtt_untouched(hass, mqtt_mock)
+
+
+async def test_waiting_repair_goes_when_discovery_is_back_on(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Clock,
+) -> None:
+    """Discovery on again: MQTT's entities are wanted now, so the migration is not stuck."""
+    await discover_app_entities(hass)
+    FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(discovery=False))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await clock.tick(hass, RETRY_DELAY + 1)
+    await clock.tick(hass, STUCK_AFTER)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, WAITING) is not None
+
+    async_fire_mqtt_message(hass, f"{BASE}/settings/state", state(10, discovery=True))
+    await hass.async_block_till_done()
+    await clock.tick(hass, RETRY_DELAY_MAX)
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+    assert issues.async_get_issue(DOMAIN, MIGRATE) is not None
+
+
+async def test_waiting_repair_goes_with_the_entry(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Clock,
+) -> None:
+    await discover_app_entities(hass)
+    FakeApp(hass, mqtt_mock)
+    await _setup(hass, pc_entry, aioclient_mock, settings=state(discovery=False))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await clock.tick(hass, RETRY_DELAY + 1)
+    await clock.tick(hass, STUCK_AFTER)
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, WAITING) is not None
+
+    await hass.config_entries.async_remove(pc_entry.entry_id)
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, WAITING) is None
+    _assert_mqtt_untouched(hass, mqtt_mock)
 
 
 @pytest.mark.parametrize(

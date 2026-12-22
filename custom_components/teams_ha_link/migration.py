@@ -48,12 +48,19 @@ entry data) → `owned` (record removed). Every step can run again without dupli
   does the entity registry on disk surely have the move. It saves with a delay (10 s,
   180 s while Home Assistant starts, postponed by every change), so a crash before that
   repeats the move at the next start.
+
+A migration whose app has discovery off can still wait on MQTT entities that stay loaded,
+for example when a retained discovery config was not cleared or a second app publishes
+with the same device id. Those are never removed here. After `STUCK_AFTER` seconds of
+that, on the automatic path as well as after a click, the repair `migration_waiting`
+(#29) names them and the way out; it goes when the wait ends or the entry unloads.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
@@ -67,11 +74,16 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
+from homeassistant.util.dt import utcnow
 from homeassistant.util.hass_dict import HassKey
 
 from .const import CONF_OWNS_ENTITIES, DOMAIN, MQTT_DOMAIN
 from .entities import ENTITIES_BY_KEY, unique_id, unknown_features
 from .helpers import companion_device_identifier, find_mqtt_device, mqtt_unique_id
+from .issues import (
+    async_create_migration_waiting_issue,
+    async_delete_migration_waiting_issue,
+)
 from .managed import Outcome, supports_managed_discovery
 
 if TYPE_CHECKING:
@@ -101,6 +113,10 @@ DATA_MOVED_HERE: HassKey[set[str]] = HassKey(f"{DOMAIN}_moved_here")
 # Seconds before an interrupted migration is tried again; doubled each time, up to the max.
 RETRY_DELAY: Final = 60.0
 RETRY_DELAY_MAX: Final = 3600.0
+# Seconds a migration may wait on MQTT entities that are still loaded before the repair
+# `migration_waiting` says so (#29). A migration normally takes less than a minute; with
+# the retries above the repair appears after about 17 minutes of waiting.
+STUCK_AFTER: Final = 900.0
 
 
 class MigrationStore:
@@ -225,6 +241,8 @@ class PcMigration:
         # Set when the entry unloads (or is removed): a running request or wait then
         # ends without moving, saving or planning anything; the next setup resumes.
         self._stopped = False
+        # Since when the migration waits on MQTT entities that are still loaded (#29).
+        self._loaded_since: datetime | None = None
 
     @property
     def device_id(self) -> str:
@@ -260,6 +278,7 @@ class PcMigration:
         """
         self._stopped = True
         self._cancel_retry_only()
+        self._async_not_waiting_on_mqtt()
 
     @callback
     def _cancel_retry_only(self) -> None:
@@ -322,6 +341,9 @@ class PcMigration:
             state = settings.state if settings is not None else None
             if state is None:
                 return
+            if state.ha_discovery:
+                # Not stuck: the app publishes its discovery on purpose (other repairs).
+                self._async_not_waiting_on_mqtt()
             step = record_step(record)
             if step in (None, STEP_ASKING):
                 if state.ha_discovery:
@@ -443,6 +465,7 @@ class PcMigration:
             return False
         if not await self._async_wait_for_mqtt_removal():
             return False
+        self._async_not_waiting_on_mqtt()
         if (record := self.record) is None or not (
             await self._async_wait_for_states_gone(record)
         ):
@@ -481,6 +504,8 @@ class PcMigration:
                 "MQTT discovery of %s is on again; the migration waits until it is off",
                 self.device_id,
             )
+            # Not stuck: the app publishes its discovery on purpose (other repairs).
+            self._async_not_waiting_on_mqtt()
             return True
         if check_entities and (left := mqtt_entities(self.hass, self.device_id)):
             _LOGGER.warning(
@@ -522,6 +547,7 @@ class PcMigration:
                     "MQTT discovery of %s is on again; its entities stay",
                     self.device_id,
                 )
+                self._async_not_waiting_on_mqtt()
                 return False
             left = mqtt_entities(self.hass, self.device_id)
             # Only entries nothing loads (no state, or the registry's restored one): a
@@ -546,6 +572,7 @@ class PcMigration:
                     loaded,
                     self.device_id,
                 )
+                self._async_waiting_on_mqtt(loaded)
                 return False
             _LOGGER.warning(
                 "MQTT did not remove %s of %s; removing them here",
@@ -558,6 +585,24 @@ class PcMigration:
         finally:
             remove()
         return True
+
+    @callback
+    def _async_waiting_on_mqtt(self, loaded: list[str]) -> None:
+        """Note a wait on loaded MQTT entities; raise the repair once it lasts (#29).
+
+        Only shows it: the loaded entities stay, and the retries go on as before.
+        """
+        now = utcnow()
+        if self._loaded_since is None:
+            self._loaded_since = now
+        if now - self._loaded_since >= timedelta(seconds=STUCK_AFTER):
+            async_create_migration_waiting_issue(self.hass, self.entry, loaded)
+
+    @callback
+    def _async_not_waiting_on_mqtt(self) -> None:
+        """End the wait on loaded MQTT entities: it went on, or the entry unloads."""
+        self._loaded_since = None
+        async_delete_migration_waiting_issue(self.hass, self.device_id)
 
     async def _async_wait_for_states_gone(self, record: dict[str, Any]) -> bool:
         """Wait until the old entity_ids have no state; False after the timeout.

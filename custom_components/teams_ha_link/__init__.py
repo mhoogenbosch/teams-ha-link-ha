@@ -39,6 +39,7 @@ from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import (
     PcRemovedIssueTimer,
     async_delete_issues,
+    async_delete_migration_waiting_issue,
     async_delete_orphaned_pc_removed_issues,
     async_delete_pc_removed_issue,
     async_delete_settings_issues,
@@ -360,6 +361,7 @@ async def async_remove_entry(
         async_remember_info(hass, entry.data[CONF_DEVICE_ID], None)
         async_delete_pc_removed_issue(hass, entry.data[CONF_DEVICE_ID])
         async_delete_settings_issues(hass, entry.data[CONF_DEVICE_ID])
+        async_delete_migration_waiting_issue(hass, entry.data[CONF_DEVICE_ID])
         # An unfinished migration of this PC is forgotten with the entry.
         await (await async_get_migration_store(hass)).async_set(
             entry.data[CONF_DEVICE_ID], None

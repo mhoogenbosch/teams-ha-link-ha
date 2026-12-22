@@ -1,8 +1,8 @@
 """Repair issues of this integration.
 
 App outdated, unknown `info` protocol, a PC that removed the app (it cleared its retained
-info message), and the managed-settings repairs of #23: migrate now, remote settings off,
-discovery back on.
+info message), the managed-settings repairs of #23: migrate now, remote settings off,
+discovery back on, and a migration that waits on loaded MQTT entities (#29).
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from .const import (
     DOMAIN,
     ISSUE_DISCOVERY_BACK_ON,
     ISSUE_MIGRATE,
+    ISSUE_MIGRATION_WAITING,
     ISSUE_OUTDATED,
     ISSUE_PC_REMOVED,
     ISSUE_PROTOCOL,
@@ -142,6 +143,50 @@ def async_delete_orphaned_pc_removed_issues(hass: HomeAssistant) -> None:
             or hass.config_entries.async_get_entry(entry_id) is None
         ):
             ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+def migration_waiting_issue_id(device_id: str) -> str:
+    """Return the issue id for a migration that waits on loaded MQTT entities."""
+    return f"{ISSUE_MIGRATION_WAITING}_{device_id}"
+
+
+# At most this many entity_ids in the repair; the rest is counted.
+MIGRATION_WAITING_LISTED = 5
+
+
+@callback
+def async_create_migration_waiting_issue(
+    hass: HomeAssistant, entry: ConfigEntry, loaded: list[str]
+) -> None:
+    """Say that the migration of a PC waits on MQTT entities that are still loaded (#29).
+
+    Not persistent: the wait is measured in memory, so after a restart the repair comes
+    back only if the migration still waits that long. Not fixable: the way out is in the
+    app or on the broker, and the migration continues by itself.
+    """
+    listed = [f"- `{entity_id}`" for entity_id in sorted(loaded)]
+    if len(listed) > MIGRATION_WAITING_LISTED:
+        rest = len(listed) - MIGRATION_WAITING_LISTED
+        listed = [*listed[:MIGRATION_WAITING_LISTED], f"- … (+{rest})"]
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        migration_waiting_issue_id(entry.data[CONF_DEVICE_ID]),
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_MIGRATION_WAITING,
+        translation_placeholders={
+            "title": entry.title,
+            "device_id": entry.data[CONF_DEVICE_ID],
+            "entities": "\n".join(listed) if listed else "-",
+        },
+    )
+
+
+@callback
+def async_delete_migration_waiting_issue(hass: HomeAssistant, device_id: str) -> None:
+    """Stop saying the migration waits: it went on, finished, or the entry unloaded."""
+    ir.async_delete_issue(hass, DOMAIN, migration_waiting_issue_id(device_id))
 
 
 @callback
