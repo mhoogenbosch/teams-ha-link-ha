@@ -25,7 +25,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util import slugify
 
 from .const import CONF_DEVICE_ID, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_PERSON
@@ -55,9 +55,17 @@ ATTR_TIMEOUT: Final = "timeout"
 
 
 def _button(value: Any) -> dict[str, str]:
-    """Accept a button as a plain title, or as `{"title", "id"?}`."""
+    """Accept a button as a plain title, or as `{"title", "id"?}`.
+
+    An empty, blank or null id counts as no id: the id is then made from the title. The
+    editor leaves a cleared field out, but YAML or a template may still send `""`.
+    """
     if isinstance(value, str):
         value = {"title": value}
+    if isinstance(value, dict) and "id" in value:
+        button_id = value["id"]
+        if button_id is None or (isinstance(button_id, str) and not button_id.strip()):
+            value = {k: v for k, v in value.items() if k != "id"}
     return _BUTTON_SCHEMA(value)
 
 
@@ -220,6 +228,17 @@ async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
 
     image: bytes | None = None
     if camera := call.data.get(ATTR_CAMERA):
+        if (
+            hass.states.get(camera) is None
+            and er.async_get(hass).async_get(camera) is None
+        ):
+            # A typo or a removed camera: say so instead of a toast without picture. A
+            # camera that exists but fails still gets the toast without picture.
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="camera_not_found",
+                translation_placeholders={"camera": camera},
+            )
         try:
             image = await async_camera_snapshot(hass, camera)
         except HomeAssistantError as err:
@@ -243,6 +262,8 @@ async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
         call.data[ATTR_TIMEOUT],
         image,
     )
+    # The picture is in the published payload now; do not keep it while waiting.
+    del image
     if not call.return_response:
         # The answer still arrives as the event teams_ha_link_toast_result.
         return None
