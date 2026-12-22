@@ -1,6 +1,6 @@
 [project]
 name = "teams-ha-link-ha"
-version = "0.2.0"
+version = "0.3.0"
 description = "Home Assistant companion integration for the Teams HA Link Windows tray app"
 license = "MIT"
 requires-python = ">=3.14"

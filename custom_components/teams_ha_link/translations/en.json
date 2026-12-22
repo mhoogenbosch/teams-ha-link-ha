@@ -350,7 +350,7 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "A camera whose current picture is shown in the toast. Home Assistant takes the snapshot and sends the picture itself, never a link. Empty or none means no picture. Without a picture from the camera the toast is sent without one."
+          "description": "A camera whose current picture is shown in the toast. Home Assistant takes the snapshot and sends the picture itself, never a link. Empty or none means no picture. Without a picture from the camera the toast is sent without one. A camera that does not exist stops the action with an error."
         },
         "buttons": {
           "name": "Buttons",
