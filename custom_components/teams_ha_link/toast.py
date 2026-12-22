@@ -58,8 +58,13 @@ DEFAULT_TIMEOUT: Final = 30
 BUTTON_ID_RE: Final = re.compile(r"[a-z0-9_]{1,32}")
 
 # Larger snapshots are refused before Pillow decodes them (a decompression bomb would
-# otherwise allocate a huge buffer). 40 MP is above any camera snapshot (8K is 33 MP).
-IMAGE_MAX_PIXELS: Final = 40_000_000
+# otherwise allocate a huge buffer). A JPEG may be larger: draft() lets its decoder scale
+# down while decoding, and 40 MP is above any camera snapshot (8K is 33 MP). Other formats
+# are decoded at full size, so they get 16 MP (4K is 8 MP).
+IMAGE_MAX_PIXELS_JPEG: Final = 40_000_000
+IMAGE_MAX_PIXELS: Final = 16_000_000
+# Only the formats a camera snapshot comes in; Pillow tries no other decoders.
+IMAGE_FORMATS: Final = ("JPEG", "PNG", "WEBP", "GIF", "BMP")
 
 # The image: the app scales to at most 768 px anyway and accepts at most 384 KiB decoded.
 # A 768 px JPEG is usually 50-150 KiB; above IMAGE_BUDGET it is made smaller still, so the
@@ -72,7 +77,9 @@ IMAGE_MIN_SIDE: Final = 160
 # Seconds after the toast's own timeout before the answer is `no_answer`: the broker round
 # trip. With a picture also the app's image check: pictures are checked one at a time, a
 # check may take up to 30 s (then `suppressed`), and the toast's own timeout only starts
-# once it is shown (engine.rs in the app). So a toast with a picture gets 45 s.
+# once it is shown (engine.rs in the app). So a toast with a picture gets 45 s. That
+# covers one toast with a picture: a second one queued behind it in the app could only
+# exceed it if the first check hangs (normally milliseconds), and then ends `no_answer`.
 ANSWER_MARGIN: Final = 15
 ANSWER_MARGIN_IMAGE: Final = 45
 
@@ -167,10 +174,11 @@ def shrink_image(raw: bytes) -> bytes:
     # Pillow is a dependency of Home Assistant core itself.
     from PIL import Image, ImageOps  # noqa: PLC0415
 
-    with Image.open(io.BytesIO(raw)) as img:
+    with Image.open(io.BytesIO(raw), formats=IMAGE_FORMATS) as img:
         # Only the header is read so far: refuse a huge picture before any decoding.
         width, height = img.size
-        if width * height > IMAGE_MAX_PIXELS:
+        limit = IMAGE_MAX_PIXELS_JPEG if img.format == "JPEG" else IMAGE_MAX_PIXELS
+        if width * height > limit:
             raise ValueError(f"image too large: {width} x {height}")
         # JPEG: let the decoder scale down already (much faster for 4K snapshots).
         img.draft("RGB", (IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
@@ -341,9 +349,11 @@ class RichToasts:
         margin = ANSWER_MARGIN if image is None else ANSWER_MARGIN_IMAGE
         pending.cancel_timer = async_call_later(self._hass, timeout + margin, deadline)
         try:
-            # QoS 1: a redelivery reaches the app as the same id, which it answers with
-            # `duplicate`, ignored here. Not retained: a toast is for now only.
-            await mqtt.async_publish(self._hass, self._rich_topic, payload, 1, False)
+            # QoS 0 and not retained: a toast is for now only. With QoS 1 the MQTT client
+            # queues the message while the broker is away and Home Assistant reports the
+            # publish as failed, so the toast would be forgotten here and still pop up,
+            # with an old picture, after the reconnect.
+            await mqtt.async_publish(self._hass, self._rich_topic, payload, 0, False)
         except asyncio.CancelledError:
             # The caller was cancelled (a stopped script) while the publish waited for the
             # broker. The MQTT client hands the message over before it waits, so the toast

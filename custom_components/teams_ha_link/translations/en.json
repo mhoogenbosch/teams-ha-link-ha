@@ -312,6 +312,9 @@
     },
     "toast_too_large": {
       "message": "The toast is too large for the app."
+    },
+    "pc_reloaded": {
+      "message": "{pc} was reloaded while the camera picture was taken and has not heard from the app again yet. Send the toast again."
     }
   },
   "device": {

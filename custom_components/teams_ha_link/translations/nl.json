@@ -312,6 +312,9 @@
     },
     "toast_too_large": {
       "message": "De melding is te groot voor de app."
+    },
+    "pc_reloaded": {
+      "message": "{pc} is herladen terwijl het camerabeeld werd opgehaald en heeft de app nog niet opnieuw gehoord. Stuur de melding opnieuw."
     }
   },
   "device": {
