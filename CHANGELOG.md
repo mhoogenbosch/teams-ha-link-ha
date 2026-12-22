@@ -6,6 +6,27 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ### New
 
+- A toast with a camera picture and buttons (#12). The action
+  `teams_ha_link.send_toast` shows a toast on one PC (picked as its device) with a title,
+  a message, an optional camera snapshot and up to three buttons, and a timeout of 5-300 s.
+  Home Assistant takes the snapshot itself and sends the picture, never a link, scaled to
+  at most 768 px as a JPEG; without a picture from the camera the toast is sent without
+  one. With `response_variable` the action returns `{id, button, reason}`: `clicked`,
+  `dismissed`, `timeout`, `suppressed`, `invalid`, or `no_answer` when the app does not
+  answer within the timeout plus 15 seconds. Every toast also fires the event
+  `teams_ha_link_toast_result` once. Needs app 0.2.0 or newer; with an older app or an
+  offline PC the action stops with a clear error. The README has a doorbell example.
+  *NL: Een melding met camerabeeld en knoppen. De actie `teams_ha_link.send_toast` toont
+  op één pc (gekozen als apparaat) een melding met titel, bericht, een camerasnapshot naar
+  keuze, tot drie knoppen en een wachttijd van 5-300 s. Home Assistant maakt de snapshot
+  zelf en stuurt het beeld, nooit een link, verkleind tot hoogstens 768 px als JPEG; geeft
+  de camera geen beeld, dan gaat de melding zonder. Met `response_variable` geeft de
+  actie `{id, button, reason}` terug: `clicked`, `dismissed`, `timeout`, `suppressed`,
+  `invalid`, of `no_answer` als de app niet binnen de wachttijd plus 15 seconden
+  antwoordt. Elke melding vuurt ook één keer het event `teams_ha_link_toast_result`. Vraagt
+  app 0.2.0 of nieuwer; bij een oudere app of een offline pc stopt de actie met een
+  duidelijke fout. De README heeft een voorbeeld met de deurbel.*
+
 - A migration that keeps waiting is now visible (#29). When the app has MQTT discovery
   off but MQTT keeps entities of the PC loaded for more than about a quarter of an hour
   (a retained discovery config that was not cleared, or a second app with the same

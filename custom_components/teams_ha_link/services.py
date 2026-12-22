@@ -1,0 +1,230 @@
+"""Actions of the integration: `teams_ha_link.send_toast` (#12).
+
+The target is one PC, picked as its device (this integration's device of the PC, the
+same one that carries the device triggers). A device and not a config entry: a PC is a
+device to the user, and the person entries of this integration would also show up in a
+config entry picker. One PC and not a `target`: the action answers with the one button
+that was clicked, which has no meaning for an area or several PCs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Final
+
+import voluptuous as vol
+
+from homeassistant.components import mqtt
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.util import slugify
+
+from .const import CONF_DEVICE_ID, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_PERSON
+from .helpers import app_device_id_for_ha_device
+from .toast import (
+    BUTTON_ID_RE,
+    CAP_TOAST_RICH,
+    DEFAULT_TIMEOUT,
+    MAX_BUTTON_TITLE,
+    MAX_BUTTONS,
+    MAX_TIMEOUT,
+    MIN_TIMEOUT,
+    RichToasts,
+    ToastButton,
+    async_camera_snapshot,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+SERVICE_SEND_TOAST: Final = "send_toast"
+ATTR_DEVICE_ID: Final = "device_id"
+ATTR_MESSAGE: Final = "message"
+ATTR_TITLE: Final = "title"
+ATTR_CAMERA: Final = "camera"
+ATTR_BUTTONS: Final = "buttons"
+ATTR_TIMEOUT: Final = "timeout"
+
+
+def _button(value: Any) -> dict[str, str]:
+    """Accept a button as a plain title, or as `{"title", "id"?}`."""
+    if isinstance(value, str):
+        value = {"title": value}
+    return _BUTTON_SCHEMA(value)
+
+
+def _button_title(value: Any) -> str:
+    title = " ".join(cv.string(value).split())
+    if not title:
+        raise vol.Invalid("a button needs a title")
+    if len(title) > MAX_BUTTON_TITLE:
+        raise vol.Invalid(f"a button title is at most {MAX_BUTTON_TITLE} characters")
+    return title
+
+
+def _button_id(value: Any) -> str:
+    value = cv.string(value)
+    if not BUTTON_ID_RE.fullmatch(value):
+        raise vol.Invalid("a button id is 1-32 of a-z, 0-9 and _")
+    return value
+
+
+def _camera(value: Any) -> str | None:
+    """Accept a camera entity; empty or `none` (from a template) means no picture."""
+    if value is None or value == "":
+        return None
+    return cv.entity_domain("camera")(value)
+
+
+_BUTTON_SCHEMA = vol.Schema(
+    {vol.Required("title"): _button_title, vol.Optional("id"): _button_id}
+)
+
+SEND_TOAST_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Required(ATTR_MESSAGE): cv.string,
+        vol.Optional(ATTR_TITLE): cv.string,
+        vol.Optional(ATTR_CAMERA): _camera,
+        vol.Optional(ATTR_BUTTONS, default=list): vol.All(
+            cv.ensure_list, vol.Length(max=MAX_BUTTONS), [_button]
+        ),
+        vol.Optional(ATTR_TIMEOUT, default=DEFAULT_TIMEOUT): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_TIMEOUT, max=MAX_TIMEOUT)
+        ),
+    }
+)
+
+
+def toast_buttons(raw: list[dict[str, str]]) -> list[ToastButton]:
+    """Return the buttons with an id each: the given one, else made from the title.
+
+    "Open door" becomes `open_door`; a title without letters or digits becomes
+    `button_<n>`. A made id that is already taken gets `_2`, `_3`. Two equal given ids
+    are refused.
+    """
+    given = [b["id"] for b in raw if "id" in b]
+    if len(given) != len(set(given)):
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="duplicate_button_id"
+        )
+    taken = set(given)
+    buttons: list[ToastButton] = []
+    for number, item in enumerate(raw, start=1):
+        button_id = item.get("id")
+        if button_id is None:
+            # slugify gives "unknown" for a title without letters or digits.
+            title = item["title"]
+            base = (
+                slugify(title)[:28].strip("_") if any(map(str.isalnum, title)) else ""
+            )
+            if not BUTTON_ID_RE.fullmatch(base):
+                base = f"button_{number}"
+            button_id, suffix = base, 2
+            while button_id in taken:
+                button_id = f"{base}_{suffix}"
+                suffix += 1
+            taken.add(button_id)
+        buttons.append(ToastButton(button_id, item["title"]))
+    return buttons
+
+
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the actions (once, in async_setup)."""
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SEND_TOAST,
+        _async_send_toast,
+        schema=SEND_TOAST_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+
+def _toasts_for_device(
+    hass: HomeAssistant, ha_device_id: str
+) -> tuple[str, RichToasts]:
+    """Return the PC's title and its rich toasts, or raise a translated error."""
+    device_id = app_device_id_for_ha_device(hass, ha_device_id)
+    if device_id is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="unknown_pc"
+        )
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if (
+            entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_PERSON
+            or entry.data.get(CONF_DEVICE_ID) != device_id
+        ):
+            continue
+        data = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
+        if data is None or data.toasts is None:
+            break
+        if data.info is None or CAP_TOAST_RICH not in data.info.features:
+            # No info yet (app never seen since the start, or cleared), or an app older
+            # than 0.2.0: it would ignore the topic, and the action would only time out.
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="toast_rich_unsupported",
+                translation_placeholders={"pc": entry.title},
+            )
+        if data.toasts.online is False:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="pc_offline",
+                translation_placeholders={"pc": entry.title},
+            )
+        return entry.title, data.toasts
+    raise ServiceValidationError(
+        translation_domain=DOMAIN, translation_key="pc_not_loaded"
+    )
+
+
+async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
+    """Send a rich toast; with response data, wait for its one answer."""
+    hass = call.hass
+    message: str = call.data[ATTR_MESSAGE]
+    if not message.strip():
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="empty_toast_message"
+        )
+    buttons = toast_buttons(call.data[ATTR_BUTTONS])
+    title, toasts = _toasts_for_device(hass, call.data[ATTR_DEVICE_ID])
+    if not mqtt.is_connected(hass):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="mqtt_not_connected"
+        )
+
+    image: bytes | None = None
+    if camera := call.data.get(ATTR_CAMERA):
+        try:
+            image = await async_camera_snapshot(hass, camera)
+        except HomeAssistantError as err:
+            # A doorbell toast without the picture beats no toast at all.
+            _LOGGER.warning(
+                "No image from %s for the toast on %s, sending it without: %s",
+                camera,
+                title,
+                err,
+            )
+
+    future = await toasts.async_send(
+        message,
+        call.data.get(ATTR_TITLE),
+        buttons,
+        call.data[ATTR_TIMEOUT],
+        image,
+    )
+    if not call.return_response:
+        # The answer still arrives as the event teams_ha_link_toast_result.
+        return None
+    # Shielded: a stopped script does not end the toast; its answer still fires the event.
+    result = await asyncio.shield(future)
+    return result.as_dict()

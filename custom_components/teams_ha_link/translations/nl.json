@@ -291,6 +291,24 @@
     },
     "empty_toast_message": {
       "message": "Het bericht van een toastmelding mag niet leeg zijn."
+    },
+    "unknown_pc": {
+      "message": "Kies een pc van Teams HA Link."
+    },
+    "pc_not_loaded": {
+      "message": "Deze pc is niet ingesteld in Teams HA Link, of zijn item is niet geladen."
+    },
+    "toast_rich_unsupported": {
+      "message": "{pc} kan geen melding met beeld of knoppen tonen: de app is ouder dan 0.2.0, of Home Assistant heeft hem sinds de start niet gehoord."
+    },
+    "pc_offline": {
+      "message": "{pc} is offline."
+    },
+    "mqtt_not_connected": {
+      "message": "Home Assistant is niet verbonden met de MQTT-broker."
+    },
+    "duplicate_button_id": {
+      "message": "Twee knoppen hebben hetzelfde ID."
     }
   },
   "device": {
@@ -299,6 +317,46 @@
     },
     "pc": {
       "name": "{title}"
+    }
+  },
+  "services": {
+    "send_toast": {
+      "name": "Melding sturen",
+      "description": "Toont een melding op één pc, met een camerabeeld en tot drie knoppen naar keuze. Met responsdata wacht de actie op het antwoord: de aangeklikte knop en waarom de melding eindigde. Vraagt app 0.2.0 of nieuwer. Het beeld verschijnt ook tijdens schermdelen en mogelijk op het vergrendelscherm.",
+      "fields": {
+        "device_id": {
+          "name": "Pc",
+          "description": "De pc die de melding toont."
+        },
+        "message": {
+          "name": "Bericht",
+          "description": "De tekst van de melding."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "De titel van de melding."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "Een camera waarvan het huidige beeld in de melding staat. Home Assistant maakt de snapshot en stuurt het beeld zelf, nooit een link. Geeft de camera geen beeld, dan gaat de melding zonder beeld."
+        },
+        "buttons": {
+          "name": "Knoppen",
+          "description": "Tot drie knoppen, elk met een titel van hoogstens 40 tekens en een ID naar keuze (a-z, 0-9 en _). Zonder ID wordt die van de titel gemaakt: \"Deur open\" wordt deur_open. Een gewone lijst met titels kan ook."
+        },
+        "timeout": {
+          "name": "Wachttijd",
+          "description": "Seconden dat de melding op een klik wacht (5-300). De actie wacht 15 seconden langer op het antwoord; komt er geen, dan is de reden no_answer."
+        }
+      }
+    }
+  },
+  "selector": {
+    "buttons": {
+      "fields": {
+        "title": "Titel",
+        "id": "ID"
+      }
     }
   }
 }

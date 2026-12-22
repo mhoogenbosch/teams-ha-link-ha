@@ -1,7 +1,7 @@
 {
   "domain": "teams_ha_link",
   "name": "Teams HA Link",
-  "after_dependencies": ["automation", "person", "script"],
+  "after_dependencies": ["automation", "camera", "person", "script"],
   "categories": ["presence_location", "computers_network.monitoring"],
   "codeowners": ["@mhoogenbosch"],
   "config_flow": true,
