@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_fire_mqtt_message
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant.typing import MqttMockHAClient
@@ -10,7 +11,7 @@ from custom_components.teams_ha_link.const import DOMAIN
 from custom_components.teams_ha_link.seen import async_seen_infos
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import (
     device_registry as dr,
     entity_registry as er,
@@ -377,3 +378,55 @@ async def test_companion_device_shows_app_version_and_arch(
     assert await hass.config_entries.async_reload(pc_entry.entry_id)
     await hass.async_block_till_done()
     assert companion().sw_version == "0.1.3"
+    assert companion().hw_version == "arm64"
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"version": "0.1.3", "arch": "arm64"}, {"sw_version", "hw_version"}),
+        ({"version": "0.1.3"}, {"sw_version"}),
+        ({"arch": "arm64"}, {"hw_version"}),
+    ],
+)
+async def test_device_versions_do_not_churn(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    changes: dict[str, str],
+    expected: set[str],
+) -> None:
+    """Identical info again does not update the device; one change updates it once.
+
+    Guards the observable result (no registry churn), which our own compare and the
+    device registry (no event without changed values) both ensure.
+    """
+    await _setup(hass, pc_entry, aioclient_mock)
+    (companion,) = dr.async_entries_for_config_entry(
+        dr.async_get(hass), pc_entry.entry_id
+    )
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+    await hass.async_block_till_done()
+
+    updates: list[dict] = []
+
+    @callback
+    def device_updated(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
+        if event.data["device_id"] == companion.id and event.data["action"] == "update":
+            updates.append(dict(event.data["changes"]))
+
+    hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, device_updated)
+
+    # The same info again (the app republishes it, a reconnect): nothing changes.
+    for _ in range(3):
+        async_fire_mqtt_message(hass, INFO_TOPIC, info_payload())
+        await hass.async_block_till_done()
+    assert updates == []
+
+    # One change, repeated: exactly one update, with only the changed fields.
+    for _ in range(3):
+        async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(**changes))
+        await hass.async_block_till_done()
+    assert len(updates) == 1
+    assert set(updates[0]) == expected
