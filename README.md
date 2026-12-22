@@ -188,13 +188,23 @@ camera picture and up to three buttons, and answers with the button that was cli
 It needs app 0.2.0 or newer (the app announces `toast_rich`); with an older app, or one
 that is offline, the action stops with a clear error instead of sending.
 
+> [!WARNING]
+> **The answer is only as trustworthy as your MQTT broker.** The request, with its id
+> and the camera picture, travels over the broker. Any MQTT client that may read
+> `teamshalink/<id>/toast/rich` sees the picture and the id, and if it may also write
+> `teamshalink/<id>/toast/result` it can answer "clicked *Open door*" before you do.
+> Nothing in the message can prevent that. **Do not let a toast answer open a lock, a
+> gate or anything like it** unless the broker's ACL allows writing `toast/result` only
+> to the app's own MQTT user and reading `toast/rich` only to Home Assistant and that
+> user. See [Broker security](#broker-security), which has such an ACL.
+
 | Field | | |
 |---|---|---|
 | `device_id` | required | The PC: its Teams HA Link device (the one with the triggers). |
-| `message` | required | The text. |
-| `title` | optional | The title. |
-| `camera` | optional | A camera entity. Home Assistant takes the snapshot itself and sends the picture, never a link. It is scaled to at most 768 px as a JPEG, so the message stays far below the app's 512 KiB limit. Empty or `none` means no picture. If the camera gives no picture, the toast is sent without one and a warning is logged. |
-| `buttons` | optional | Up to three buttons: a plain list of titles, or `{title, id}` pairs. A title has at most 40 characters, an id 1-32 of `a-z 0-9 _`. Without an id it is made from the title: "Open door" becomes `open_door`. |
+| `message` | required | The text; longer than 1000 characters is cut. |
+| `title` | optional | The title; longer than 120 characters is cut. |
+| `camera` | optional | A camera entity. Home Assistant takes the snapshot itself and sends the picture, never a link. It is turned upright (EXIF), put on white where it is transparent, and scaled to at most 768 px as a JPEG of at most 256 KiB, so the message stays far below the app's 512 KiB limit. A snapshot above 40 megapixels is refused unread. Empty or `none` means no picture. If the camera gives no usable picture, the toast is sent without one and a warning is logged. |
+| `buttons` | optional | Up to three buttons: a plain list of titles, or `{title, id}` pairs. A title longer than 40 characters is cut, like the title and message (the app does the same); an empty one is refused. An id is 1-32 of `a-z 0-9 _`. Without an id it is made from the title: "Open door" becomes `open_door`. |
 | `timeout` | optional | Seconds the toast waits for a click, 5-300, default 30. |
 
 **The answer.** Called with `response_variable`, the action waits for the toast to end and
@@ -206,21 +216,24 @@ returns `{"id", "button", "reason"}`:
 | `clicked` | `null` | The toast itself was clicked. |
 | `dismissed` | `null` | Closed with the X. |
 | `timeout` | `null` | Nobody reacted in time. With Do not disturb on, the toast goes straight to the notification centre, and a click from there may not reach the app: then this is `timeout` too. |
-| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, or the app quit while it waited. |
+| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, or the app quit while it waited. |
 | `invalid` | `null` | The app refused the request. |
-| `no_answer` | `null` | No answer within the timeout plus 15 seconds (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. |
+| `no_answer` | `null` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 15 seconds, or plus 45 seconds with a picture: the app checks pictures one at a time, a check may take up to 30 seconds, and the toast's own timeout only starts once it is shown. |
 
 Without `response_variable` the action returns at once. Either way, the same answer also
 fires the event **`teams_ha_link_toast_result`** with `device_id` (the PC's device), `id`,
 `button` and `reason`, exactly once per toast. Use it to react in another automation, or
-with `wait_for_trigger`, without keeping a script busy.
+with `wait_for_trigger`, without keeping a script busy. Stopping the script that waits
+does not end the toast: its answer still fires the event.
 
 **Privacy.** The picture also shows while the screen is shared, and possibly on the lock
 screen. Leave the camera out during a meeting or while the PC is locked, as below.
 
-**Example: the doorbell.** A toast with the camera picture and *Open door* / *Ignore*;
-the door opens only on *Open door*. Anyone at that PC can click it, so only use this on a
-PC you trust with the door.
+**Example: the doorbell.** A toast with the camera picture and *Open door* / *Ignore*.
+The door opens only on *Open door*, and only while the PC is unlocked and you are home:
+a click on a locked PC's lock screen, or while you are away, does not open it. Use this
+only with the broker ACL from [Broker security](#broker-security) (see the warning
+above), and only on a PC you trust with the door: anyone at that PC can click.
 
 ```yaml
 alias: Doorbell toast on the office PC
@@ -251,6 +264,13 @@ actions:
   - if:
       - condition: template
         value_template: "{{ toast.reason == 'clicked' and toast.button == 'open' }}"
+      # Extra safety: the PC is unlocked and you are home right now.
+      - condition: state
+        entity_id: binary_sensor.office_pc_session_locked
+        state: "off"
+      - condition: state
+        entity_id: person.me
+        state: home
     then:
       - action: lock.unlock
         target:
@@ -332,6 +352,15 @@ topic read homeassistant/status
 
 Home Assistant's own user keeps access to all of `teamshalink/#`: it reads every PC and
 sends the settings requests.
+
+**Toast answers** ([send_toast](#toast-with-a-camera-picture-and-buttons)). With these
+rules only the PC's own user (and Home Assistant) can write `teamshalink/my_pc/toast/result`,
+and only they can read `teamshalink/my_pc/toast/rich` with its id and camera picture. Keep
+it that way: no other user may have a rule that covers those topics, such as `topic read #`
+or `topic readwrite teamshalink/#` for an MQTT explorer, a bridge or another tool, and
+anonymous access must be off (`allow_anonymous false`). Otherwise that client can read the
+picture and answer a toast in your place. If you cannot set up such an ACL, do not let a
+toast answer unlock anything.
 
 ## Privacy
 

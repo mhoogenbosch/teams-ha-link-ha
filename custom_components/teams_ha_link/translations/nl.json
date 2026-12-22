@@ -309,6 +309,9 @@
     },
     "duplicate_button_id": {
       "message": "Twee knoppen hebben hetzelfde ID."
+    },
+    "toast_too_large": {
+      "message": "De melding is te groot voor de app."
     }
   },
   "device": {
@@ -338,15 +341,15 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "Een camera waarvan het huidige beeld in de melding staat. Home Assistant maakt de snapshot en stuurt het beeld zelf, nooit een link. Geeft de camera geen beeld, dan gaat de melding zonder beeld."
+          "description": "Een camera waarvan het huidige beeld in de melding staat. Home Assistant maakt de snapshot en stuurt het beeld zelf, nooit een link. Leeg of none betekent geen beeld. Geeft de camera geen beeld, dan gaat de melding zonder beeld."
         },
         "buttons": {
           "name": "Knoppen",
-          "description": "Tot drie knoppen, elk met een titel van hoogstens 40 tekens en een ID naar keuze (a-z, 0-9 en _). Zonder ID wordt die van de titel gemaakt: \"Deur open\" wordt deur_open. Een gewone lijst met titels kan ook."
+          "description": "Tot drie knoppen, elk met een titel en een ID naar keuze (a-z, 0-9 en _). Een titel langer dan 40 tekens wordt afgekapt, net als een lange titel of een lang bericht. Zonder ID wordt die van de titel gemaakt: \"Deur open\" wordt deur_open. Een gewone lijst met titels kan ook."
         },
         "timeout": {
           "name": "Wachttijd",
-          "description": "Seconden dat de melding op een klik wacht (5-300). De actie wacht 15 seconden langer op het antwoord; komt er geen, dan is de reden no_answer."
+          "description": "Seconden dat de melding op een klik wacht (5-300). De actie wacht 15 seconden langer op het antwoord (45 met beeld); komt er geen, dan is de reden no_answer."
         }
       }
     }

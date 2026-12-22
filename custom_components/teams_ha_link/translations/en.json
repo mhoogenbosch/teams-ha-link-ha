@@ -309,6 +309,9 @@
     },
     "duplicate_button_id": {
       "message": "Two buttons have the same ID."
+    },
+    "toast_too_large": {
+      "message": "The toast is too large for the app."
     }
   },
   "device": {
@@ -338,15 +341,15 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "A camera whose current picture is shown in the toast. Home Assistant takes the snapshot and sends the picture itself, never a link. Without a picture from the camera the toast is sent without one."
+          "description": "A camera whose current picture is shown in the toast. Home Assistant takes the snapshot and sends the picture itself, never a link. Empty or none means no picture. Without a picture from the camera the toast is sent without one."
         },
         "buttons": {
           "name": "Buttons",
-          "description": "Up to three buttons, each with a title of at most 40 characters and an optional ID (a-z, 0-9 and _). Without an ID it is made from the title: \"Open door\" becomes open_door. A plain list of titles also works."
+          "description": "Up to three buttons, each with a title and an optional ID (a-z, 0-9 and _). A title longer than 40 characters is cut, like a long title or message. Without an ID it is made from the title: \"Open door\" becomes open_door. A plain list of titles also works."
         },
         "timeout": {
           "name": "Timeout",
-          "description": "Seconds the toast waits for a click (5-300). The action waits 15 seconds longer for the answer; without one the reason is no_answer."
+          "description": "Seconds the toast waits for a click (5-300). The action waits 15 seconds longer for the answer (45 with a picture); without one the reason is no_answer."
         }
       }
     }

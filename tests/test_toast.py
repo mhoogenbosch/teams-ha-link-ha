@@ -10,10 +10,12 @@ import json
 import logging
 from pathlib import Path
 import random
+import struct
 import sys
 import types
 from typing import Any
 from unittest.mock import AsyncMock, patch
+import zlib
 
 from PIL import Image
 import pytest
@@ -36,11 +38,13 @@ from custom_components.teams_ha_link.const import (
 from custom_components.teams_ha_link.services import SEND_TOAST_SCHEMA, toast_buttons
 from custom_components.teams_ha_link.toast import (
     ANSWER_MARGIN,
+    ANSWER_MARGIN_IMAGE,
     EVENT_TOAST_RESULT,
     IMAGE_BUDGET,
     IMAGE_MAX_SIDE,
     MAX_RICH_PAYLOAD,
     ToastButton,
+    ToastTooLargeError,
     async_camera_snapshot,
     parse_result,
     rich_payload,
@@ -49,6 +53,7 @@ from custom_components.teams_ha_link.toast import (
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, selector
+from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
 from homeassistant.util.yaml import load_yaml_dict
 
@@ -117,7 +122,7 @@ def test_payload_cuts_text_and_replaces_lone_surrogates() -> None:
 
 
 def test_payload_size_cap() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ToastTooLargeError):
         rich_payload(
             "x", "m", title=None, buttons=[], timeout=30, image=b"0" * MAX_RICH_PAYLOAD
         )
@@ -154,7 +159,7 @@ def test_shrink_image_stays_within_budget_for_noise() -> None:
 
 
 def test_shrink_image_refuses_what_is_no_image() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(OSError):  # PIL.UnidentifiedImageError
         shrink_image(b"<html>not a picture</html>")
 
 
@@ -216,7 +221,6 @@ def test_duplicate_button_ids_are_refused() -> None:
     "data",
     [
         {"buttons": ["a", "b", "c", "d"]},
-        {"buttons": [{"title": "x" * 41}]},
         {"buttons": [{"title": "  "}]},
         {"buttons": [{"title": "A", "id": "Open"}]},
         {"buttons": [{"title": "A", "id": "a" * 33}]},
@@ -338,7 +342,7 @@ async def test_send_toast_returns_the_clicked_button(
     call = next(
         c for c in mqtt_mock.async_publish.call_args_list if c.args[0] == RICH_TOPIC
     )
-    assert call.args[2:] == (0, False)  # QoS 0, never retained
+    assert call.args[2:] == (1, False)  # QoS 1, never retained
 
     # `duplicate` is ignored: the waiting toast answers for itself.
     _answer(hass, payload["id"], None, "duplicate")
@@ -467,11 +471,12 @@ async def test_unload_ends_waiting_toasts(
 
 
 @pytest.mark.parametrize(
-    ("features", "availability", "key"),
+    ("features", "availability", "key", "validation"),
     [
-        (["in_meeting", "toast"], "online", "toast_rich_unsupported"),
-        (None, "online", "toast_rich_unsupported"),
-        (FEATURES, "offline", "pc_offline"),
+        (["in_meeting", "toast"], "online", "toast_rich_unsupported", True),
+        (None, "online", "toast_rich_unsupported", True),
+        # Offline is a state of the PC, not a mistake in the call.
+        (FEATURES, "offline", "pc_offline", False),
     ],
 )
 async def test_gating(
@@ -482,15 +487,17 @@ async def test_gating(
     features: list[str] | None,
     availability: str,
     key: str,
+    validation: bool,
 ) -> None:
     device = await _setup(hass, pc_entry, aioclient_mock, features)
     async_fire_mqtt_message(hass, f"{BASE}/availability", availability)
     await hass.async_block_till_done()
-    with pytest.raises(ServiceValidationError) as err:
+    with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(
             DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
         )
     assert err.value.translation_key == key
+    assert isinstance(err.value, ServiceValidationError) is validation
     assert _rich_payloads(mqtt_mock) == []
 
 
@@ -706,6 +713,7 @@ async def test_services_yaml_and_translations(
         "mqtt_not_connected",
         "duplicate_button_id",
         "empty_toast_message",
+        "toast_too_large",
     }
     for lang in ("en", "nl"):
         strings = json.loads(
@@ -718,3 +726,279 @@ async def test_services_yaml_and_translations(
         assert all(f["name"] and f["description"] for f in service["fields"].values())
         assert set(strings["selector"]["buttons"]["fields"]) == {"title", "id"}
         assert keys <= set(strings["exceptions"])
+
+
+# --- Review fixes (#33) ---------------------------------------------------------------
+
+
+def _png_header_only(width: int, height: int) -> bytes:
+    """A PNG that claims a size but holds no pixels: only its header can be read."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IEND", b"")
+
+
+def test_shrink_image_refuses_a_huge_picture_before_decoding() -> None:
+    """7000 x 7000 is 49 MP: refused from the header alone, nothing is allocated."""
+    with pytest.raises(ValueError, match="too large"):
+        shrink_image(_png_header_only(7000, 7000))
+
+
+def test_shrink_image_passes_on_errors_of_a_broken_file() -> None:
+    raw = _jpeg(640, 480)
+    with pytest.raises(OSError):
+        shrink_image(raw[: len(raw) // 2])
+
+
+def test_shrink_image_applies_exif_orientation() -> None:
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate 90 degrees clockwise to show
+    out = io.BytesIO()
+    Image.new("RGB", (200, 100), "blue").save(out, format="JPEG", exif=exif)
+    with Image.open(io.BytesIO(shrink_image(out.getvalue()))) as img:
+        assert img.size == (100, 200)
+
+
+def test_shrink_image_puts_transparency_on_white() -> None:
+    out = io.BytesIO()
+    Image.new("RGBA", (50, 50), (0, 0, 0, 0)).save(out, format="PNG")
+    with Image.open(io.BytesIO(shrink_image(out.getvalue()))) as img:
+        assert all(channel > 245 for channel in img.getpixel((25, 25)))
+
+
+def test_button_titles_are_cut_and_encodable() -> None:
+    raw = SEND_TOAST_SCHEMA(
+        {"device_id": "x", "message": "m", "buttons": [{"title": "x" * 60}]}
+    )["buttons"]
+    assert raw == [{"title": "x" * 40}]
+    data = json.loads(
+        rich_payload(
+            "x",
+            "m",
+            title=None,
+            buttons=[ToastButton("a", "b\udc00" + "c" * 50)],
+            timeout=30,
+            image=None,
+        )
+    )
+    assert data["buttons"] == [{"id": "a", "title": "b?" + "c" * 38}]
+
+
+@pytest.mark.parametrize("camera", ["none", "None", " NONE "])
+def test_schema_camera_none_text(camera: str) -> None:
+    data = SEND_TOAST_SCHEMA({"device_id": "x", "message": "m", "camera": camera})
+    assert data["camera"] is None
+
+
+async def test_snapshot_helper_catches_every_error(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pillow raises many kinds for a broken file; each one means: no picture."""
+
+    async def async_get_image(hass_: HomeAssistant, entity_id: str) -> Any:
+        return types.SimpleNamespace(content_type="image/jpeg", content=b"x")
+
+    stand_in = types.ModuleType("homeassistant.components.camera")
+    stand_in.async_get_image = async_get_image
+    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", stand_in)
+    monkeypatch.setattr(
+        sys.modules["homeassistant.components"], "camera", stand_in, raising=False
+    )
+    for error in (struct.error("bad"), EOFError(), SyntaxError("bad"), OSError()):
+        with (
+            patch(
+                "custom_components.teams_ha_link.toast.shrink_image",
+                side_effect=error,
+            ),
+            pytest.raises(HomeAssistantError),
+        ):
+            await async_camera_snapshot(hass, "camera.front_door")
+
+
+async def test_picture_gets_the_longer_margin(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """The app checks pictures one at a time, up to 30 s each, before the toast shows."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    with patch(
+        "custom_components.teams_ha_link.services.async_camera_snapshot",
+        AsyncMock(return_value=b"\xff\xd8jpeg"),
+    ):
+        task = _call(
+            hass,
+            {"device_id": device, "message": "m", "camera": "camera.x", "timeout": 10},
+        )
+        (payload,) = await _wait_published(mqtt_mock, 1)
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=10 + ANSWER_MARGIN + 1))
+    await asyncio.sleep(0)
+    assert not task.done()
+    async_fire_time_changed(
+        hass, utcnow() + timedelta(seconds=10 + ANSWER_MARGIN_IMAGE + 1)
+    )
+    assert await task == {"id": payload["id"], "button": None, "reason": "no_answer"}
+
+
+async def test_too_large_payload_is_a_translated_error(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    with (
+        patch(
+            "custom_components.teams_ha_link.services.async_camera_snapshot",
+            AsyncMock(return_value=b"0" * (400 * 1024)),
+        ),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.x"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "toast_too_large"
+    assert _rich_payloads(mqtt_mock) == []
+    assert pc_entry.runtime_data.toasts.pending_count == 0
+
+
+async def test_unload_during_the_snapshot_publishes_nothing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    toasts = pc_entry.runtime_data.toasts
+
+    async def unload_meanwhile(hass_: HomeAssistant, entity_id: str) -> bytes:
+        assert await hass.config_entries.async_unload(pc_entry.entry_id)
+        return b"\xff\xd8jpeg"
+
+    with (
+        patch(
+            "custom_components.teams_ha_link.services.async_camera_snapshot",
+            unload_meanwhile,
+        ),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.x"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "pc_not_loaded"
+    assert _rich_payloads(mqtt_mock) == []
+
+    # The stopped listener itself refuses too, whoever calls it.
+    with pytest.raises(HomeAssistantError) as err:
+        await toasts.async_send("m", None, [], 30, None)
+    assert err.value.translation_key == "pc_not_loaded"
+    assert _rich_payloads(mqtt_mock) == []
+
+
+async def test_reload_during_the_snapshot_uses_the_new_listener(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    old = pc_entry.runtime_data.toasts
+
+    async def reload_meanwhile(hass_: HomeAssistant, entity_id: str) -> bytes:
+        assert await hass.config_entries.async_reload(pc_entry.entry_id)
+        async_fire_mqtt_message(
+            hass, INFO_TOPIC, info_payload(version="0.2.0", features=FEATURES)
+        )
+        await hass.async_block_till_done()
+        return b"\xff\xd8jpeg"
+
+    with patch(
+        "custom_components.teams_ha_link.services.async_camera_snapshot",
+        reload_meanwhile,
+    ):
+        task = _call(hass, {"device_id": device, "message": "m", "camera": "camera.x"})
+        (payload,) = await _wait_published(mqtt_mock, 1)
+    new = pc_entry.runtime_data.toasts
+    assert new is not old
+    assert new.pending_count == 1
+    _answer(hass, payload["id"], None, "dismissed")
+    assert await task == {"id": payload["id"], "button": None, "reason": "dismissed"}
+
+
+async def test_stopping_the_script_keeps_the_toast(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """A stopped script does not end the toast: its answer still fires the event once."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "doorbell": {
+                    "sequence": [
+                        {
+                            "action": f"{DOMAIN}.send_toast",
+                            "data": {"device_id": device, "message": "m"},
+                            "response_variable": "toast",
+                        }
+                    ]
+                }
+            }
+        },
+    )
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    await hass.services.async_call(
+        "script", "turn_on", {"entity_id": "script.doorbell"}
+    )
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    assert hass.states.get("script.doorbell").state == "on"
+    await hass.services.async_call(
+        "script", "turn_off", {"entity_id": "script.doorbell"}, blocking=True
+    )
+    assert hass.states.get("script.doorbell").state == "off"
+    toasts = pc_entry.runtime_data.toasts
+    assert toasts.pending_count == 1
+
+    _answer(hass, payload["id"], None, "dismissed")
+    await hass.async_block_till_done()
+    assert toasts.pending_count == 0
+    assert [e.data["reason"] for e in events] == ["dismissed"]
+
+
+async def test_failed_publish_leaves_no_toast(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    with (
+        patch(
+            "custom_components.teams_ha_link.toast.mqtt.async_publish",
+            AsyncMock(side_effect=HomeAssistantError("no broker")),
+        ),
+        pytest.raises(HomeAssistantError),
+    ):
+        await hass.services.async_call(
+            DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
+        )
+    assert pc_entry.runtime_data.toasts.pending_count == 0
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=400))
+    await hass.async_block_till_done()
+    assert events == []

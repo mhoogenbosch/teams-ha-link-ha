@@ -62,11 +62,14 @@ def _button(value: Any) -> dict[str, str]:
 
 
 def _button_title(value: Any) -> str:
-    title = " ".join(cv.string(value).split())
+    """Return the title on one line, cut to what the app shows.
+
+    Like the title and the message of the toast (and like the app itself), a text that
+    is too long is cut, not refused. Only an empty title is refused.
+    """
+    title = " ".join(cv.string(value).split())[:MAX_BUTTON_TITLE].rstrip()
     if not title:
         raise vol.Invalid("a button needs a title")
-    if len(title) > MAX_BUTTON_TITLE:
-        raise vol.Invalid(f"a button title is at most {MAX_BUTTON_TITLE} characters")
     return title
 
 
@@ -79,7 +82,9 @@ def _button_id(value: Any) -> str:
 
 def _camera(value: Any) -> str | None:
     """Accept a camera entity; empty or `none` (from a template) means no picture."""
-    if value is None or value == "":
+    if value is None or (
+        isinstance(value, str) and value.strip().lower() in ("", "none")
+    ):
         return None
     return cv.entity_domain("camera")(value)
 
@@ -176,7 +181,8 @@ def _toasts_for_device(
                 translation_placeholders={"pc": entry.title},
             )
         if data.toasts.online is False:
-            raise ServiceValidationError(
+            # A state of the PC, not a mistake in the call.
+            raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="pc_offline",
                 translation_placeholders={"pc": entry.title},
@@ -214,6 +220,9 @@ async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
                 title,
                 err,
             )
+        # The entry may have been unloaded or reloaded during the snapshot: look the PC
+        # up again, so the toast goes through the listener that is loaded now.
+        title, toasts = _toasts_for_device(hass, call.data[ATTR_DEVICE_ID])
 
     future = await toasts.async_send(
         message,
