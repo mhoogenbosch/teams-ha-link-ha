@@ -96,6 +96,8 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         self._device_id: str | None = None
         self._info: AppInfo | None = None
         self._found: dict[str, AppInfo] = {}
+        # PCs of `_found` that only the live scan saw (not in the info cache).
+        self._scanned: set[str] = set()
 
     @staticmethod
     @callback
@@ -182,15 +184,7 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Pick one of the PCs that announce themselves on MQTT."""
         if user_input is not None:
-            device_id = user_input[CONF_DEVICE_ID]
-            info = self._found.get(device_id)
-            if info is None:
-                return self.async_abort(reason="no_devices_found")
-            await self.async_set_unique_id(device_id, raise_on_progress=False)
-            self._abort_if_unique_id_configured()
-            if (abort := self._abort_if_unsupported(info)) is not None:
-                return abort
-            return self._create_pc_entry(device_id, info)
+            return await self._async_create_picked_pc(user_input[CONF_DEVICE_ID])
 
         if not await mqtt.async_wait_for_mqtt_client(self.hass):
             return self.async_abort(reason="mqtt_not_available")
@@ -203,6 +197,7 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             # as MQTT discovery) already holds the topic.
             found = await async_scan_for_apps(self.hass)
             self._found = {k: v for k, v in found.items() if k not in configured}
+            self._scanned = set(self._found)
         if not self._found:
             return self.async_abort(reason="no_devices_found")
 
@@ -277,6 +272,31 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
             if info is not None and device_id not in found:
                 found[device_id] = info
         return found
+
+    async def _async_create_picked_pc(self, device_id: str) -> ConfigFlowResult:
+        """Add the PC picked in the manual step, if it is still there."""
+        if device_id not in self._found:
+            return self.async_abort(reason="no_devices_found")
+        if (info := self._picked_info(device_id)) is None:
+            return self.async_abort(reason="pc_gone")
+        await self.async_set_unique_id(device_id, raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        if (abort := self._abort_if_unsupported(info)) is not None:
+            return abort
+        return self._create_pc_entry(device_id, info)
+
+    @callback
+    def _picked_info(self, device_id: str) -> AppInfo | None:
+        """Return the info of the picked PC at submit; None if it cleared it meanwhile.
+
+        A PC from the info cache or a discovery flow must still be there: a cleared
+        info message removes it from both (#19), also while the "pick a PC" dialog is
+        open. A PC that only the live scan saw cannot be checked again (the scan has
+        ended): it keeps the info it was offered with.
+        """
+        if (info := self._async_known_apps().get(device_id)) is not None:
+            return info
+        return self._found.get(device_id) if device_id in self._scanned else None
 
     @callback
     def _async_abort_discovery_of(self, device_id: str) -> None:
