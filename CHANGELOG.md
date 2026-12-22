@@ -37,6 +37,21 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   antwoord dus nooit een slot openen zonder de broker-ACL uit de README (sectie Broker
   security, nu met een alinea over antwoorden op meldingen).*
 
+- `send_toast` hardened before its release (pre-release review): any camera error
+  (also one that is not a Home Assistant error, such as a lost connection) sends the
+  toast without the picture instead of failing the action; a camera entity that does
+  not exist is a clear error; progressive JPEGs and other formats than JPEG are limited
+  to 9 megapixels (was 16) and pictures are shrunk one at a time, which caps the memory
+  use; at most 20 toasts per PC wait for an answer at once; an empty button id counts as
+  no id.
+  *NL: `send_toast` vóór de release verstevigd: elke camerafout (ook een die geen Home
+  Assistant-fout is, zoals een verbroken verbinding) stuurt de melding zonder beeld in
+  plaats van de actie te laten mislukken; een camera-entiteit die niet bestaat geeft een
+  duidelijke fout; progressieve JPEG's en andere formaten dan JPEG mogen hoogstens
+  9 megapixel zijn (was 16) en beelden worden één voor één verkleind, wat het geheugen
+  begrenst; per pc wachten hoogstens 20 meldingen tegelijk op een antwoord; een leeg
+  knop-ID telt als geen ID.*
+
 - A migration that keeps waiting is now visible (#29). When the app has MQTT discovery
   off but MQTT keeps entities of the PC loaded for more than about a quarter of an hour
   (a retained discovery config that was not cleared, or a second app with the same

@@ -58,11 +58,13 @@ DEFAULT_TIMEOUT: Final = 30
 BUTTON_ID_RE: Final = re.compile(r"[a-z0-9_]{1,32}")
 
 # Larger snapshots are refused before Pillow decodes them (a decompression bomb would
-# otherwise allocate a huge buffer). A JPEG may be larger: draft() lets its decoder scale
-# down while decoding, and 40 MP is above any camera snapshot (8K is 33 MP). Other formats
-# are decoded at full size, so they get 16 MP (4K is 8 MP).
+# otherwise allocate a huge buffer). A baseline JPEG may be larger: draft() lets its
+# decoder scale down while decoding, and 40 MP is above any camera snapshot (8K is 33 MP).
+# Other formats and progressive JPEGs (draft() does not help there) are decoded at full
+# size: a 16 MP PNG or WebP took 270-340 MiB at its peak, so they get 9 MP (4K is
+# 8.3 MP). Pictures are also shrunk one at a time (see async_camera_snapshot).
 IMAGE_MAX_PIXELS_JPEG: Final = 40_000_000
-IMAGE_MAX_PIXELS: Final = 16_000_000
+IMAGE_MAX_PIXELS: Final = 9_000_000
 # Only the formats a camera snapshot comes in; Pillow tries no other decoders.
 IMAGE_FORMATS: Final = ("JPEG", "PNG", "WEBP", "GIF", "BMP")
 
@@ -73,6 +75,10 @@ IMAGE_MAX_SIDE: Final = 768
 IMAGE_BUDGET: Final = 256 * 1024
 IMAGE_QUALITIES: Final = (80, 65, 50)
 IMAGE_MIN_SIDE: Final = 160
+
+# Waiting toasts per PC. More is no real use (the app shows at most 5 at once) and would
+# only keep futures, timers and payloads in memory.
+MAX_PENDING_TOASTS: Final = 20
 
 # Seconds after the toast's own timeout before the answer is `no_answer`: the broker round
 # trip. With a picture also the app's image check: pictures are checked one at a time, a
@@ -87,6 +93,8 @@ ANSWER_MARGIN_IMAGE: Final = 45
 class ToastTooLargeError(ValueError):
     """The `toast/rich` payload would be larger than the app accepts."""
 
+
+_SHRINK_LOCK: Final = f"{DOMAIN}_shrink_lock"
 
 REASON_NO_ANSWER: Final = "no_answer"
 REASON_DUPLICATE: Final = "duplicate"
@@ -178,9 +186,12 @@ def shrink_image(raw: bytes) -> bytes:
         # Only the header is read so far: refuse a huge picture before any decoding.
         width, height = img.size
         # A JPEG with the MP extension opens as "MPO", also with formats=("JPEG",); it
-        # is a JPEG subclass, so draft() scales it down while decoding too.
+        # is a JPEG subclass, so draft() scales it down while decoding too. Not for a
+        # progressive JPEG: that is decoded at full size.
         is_jpeg = img.format in ("JPEG", "MPO")
-        limit = IMAGE_MAX_PIXELS_JPEG if is_jpeg else IMAGE_MAX_PIXELS
+        progressive = bool(img.info.get("progressive") or img.info.get("progression"))
+        scales = is_jpeg and not progressive
+        limit = IMAGE_MAX_PIXELS_JPEG if scales else IMAGE_MAX_PIXELS
         if width * height > limit:
             raise ValueError(f"image too large: {width} x {height}")
         # JPEG: let the decoder scale down already (much faster for 4K snapshots).
@@ -211,14 +222,23 @@ def shrink_image(raw: bytes) -> bytes:
 async def async_camera_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
     """Return a camera's snapshot, shrunk for the toast.
 
-    Raises HomeAssistantError if the camera gives no image or one that cannot be used.
+    Raises HomeAssistantError if the camera gives no image or one that cannot be used,
+    whatever went wrong: a camera integration may raise anything (aiohttp.ClientError,
+    ConnectionError, ...), and every failure means "no picture", never a failed action.
+    A cancel is passed on.
     """
-    # Imported here: the camera integration is only needed for a toast with a picture.
-    from homeassistant.components import camera  # noqa: PLC0415
-
-    image = await camera.async_get_image(hass, entity_id)
     try:
-        return await hass.async_add_executor_job(shrink_image, image.content)
+        # Imported here: the camera integration is only needed for a toast with a picture.
+        from homeassistant.components import camera  # noqa: PLC0415
+
+        image = await camera.async_get_image(hass, entity_id)
+    except Exception as err:
+        raise HomeAssistantError(f"no image from the camera: {err!r}") from err
+    # One picture at a time: decoding a large snapshot can take a few hundred MiB.
+    lock: asyncio.Lock = hass.data.setdefault(_SHRINK_LOCK, asyncio.Lock())
+    try:
+        async with lock:
+            return await hass.async_add_executor_job(shrink_image, image.content)
     except Exception as err:
         # Pillow raises many kinds for a broken file (OSError, SyntaxError, struct.error,
         # EOFError, ...): every one means "no usable picture", never a failed action.
@@ -323,6 +343,12 @@ class RichToasts:
         if self._stopped:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="pc_not_loaded"
+            )
+        if len(self._pending) >= MAX_PENDING_TOASTS:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="too_many_toasts",
+                translation_placeholders={"max": str(MAX_PENDING_TOASTS)},
             )
         toast_id = new_toast_id()
         try:

@@ -12,6 +12,8 @@ from pathlib import Path
 import random
 import struct
 import sys
+import threading
+import time
 import types
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -42,6 +44,7 @@ from custom_components.teams_ha_link.toast import (
     EVENT_TOAST_RESULT,
     IMAGE_BUDGET,
     IMAGE_MAX_SIDE,
+    MAX_PENDING_TOASTS,
     MAX_RICH_PAYLOAD,
     ToastButton,
     ToastTooLargeError,
@@ -52,7 +55,7 @@ from custom_components.teams_ha_link.toast import (
 )
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import device_registry as dr, selector
+from homeassistant.helpers import device_registry as dr, entity_registry as er, selector
 from homeassistant.setup import async_setup_component
 from homeassistant.util.dt import utcnow
 from homeassistant.util.yaml import load_yaml_dict
@@ -258,6 +261,9 @@ async def _setup(
     features: list[str] | None = FEATURES,
 ) -> str:
     """Set up the PC; return the id of its device in Home Assistant."""
+    # The cameras the tests use exist; camera.typo does not.
+    for camera in ("camera.front_door", "camera.x"):
+        hass.states.async_set(camera, "idle")
     aioclient_mock.get(RELEASES_URL, json=[release("v0.2.0")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -1141,3 +1147,185 @@ def test_shrink_image_treats_mpo_as_jpeg() -> None:
         shrink_image(bytes(raw))
     except Exception as err:
         assert "too large" not in str(err)
+
+
+# --- Pre-release review v0.3.0 ------------------------------------------------------
+
+
+def _jpeg_claiming_progressive(width: int, height: int) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), "red").save(out, format="JPEG", progressive=True)
+    raw = bytearray(out.getvalue())
+    sof = raw.index(b"\xff\xc2")
+    raw[sof + 5 : sof + 9] = struct.pack(">HH", height, width)
+    return bytes(raw)
+
+
+def test_shrink_image_lower_limit_for_full_size_decoding() -> None:
+    """9 MP for PNG and other formats, and for a progressive JPEG (no draft())."""
+    with pytest.raises(ValueError, match="too large"):
+        shrink_image(_png_header_only(3200, 3000))  # 9.6 MP PNG
+    with pytest.raises(ValueError, match="too large"):
+        shrink_image(_jpeg_claiming_progressive(3500, 3000))  # 10.5 MP progressive
+    # The same size as a baseline JPEG passes the size check.
+    try:
+        shrink_image(_jpeg_claiming(3500, 3000))
+    except Exception as err:
+        assert "too large" not in str(err)
+    # A real progressive JPEG below the limit is shrunk as usual.
+    out = io.BytesIO()
+    Image.new("RGB", (1600, 1200), "red").save(out, format="JPEG", progressive=True)
+    with Image.open(io.BytesIO(shrink_image(out.getvalue()))) as img:
+        assert img.size == (768, 576)
+
+
+async def test_pictures_are_shrunk_one_at_a_time(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def async_get_image(hass_: HomeAssistant, entity_id: str) -> Any:
+        return types.SimpleNamespace(content_type="image/jpeg", content=b"x")
+
+    stand_in = types.ModuleType("homeassistant.components.camera")
+    stand_in.async_get_image = async_get_image
+    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", stand_in)
+    monkeypatch.setattr(
+        sys.modules["homeassistant.components"], "camera", stand_in, raising=False
+    )
+    lock = threading.Lock()
+    running = 0
+    most = 0
+
+    def slow_shrink(raw: bytes) -> bytes:
+        nonlocal running, most
+        with lock:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return b"\xff\xd8"
+
+    with patch("custom_components.teams_ha_link.toast.shrink_image", slow_shrink):
+        results = await asyncio.gather(
+            *(async_camera_snapshot(hass, f"camera.c{n}") for n in range(3))
+        )
+    assert results == [b"\xff\xd8"] * 3
+    assert most == 1
+
+
+@pytest.mark.parametrize(
+    "error", [ConnectionError("gone"), RuntimeError("bug"), ImportError("no camera")]
+)
+async def test_any_camera_error_sends_without_picture(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: Exception,
+) -> None:
+    """Through the action: an error that is no HomeAssistantError still sends the toast."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    hass.states.async_set("camera.front_door", "idle")
+
+    async def async_get_image(hass_: HomeAssistant, entity_id: str) -> Any:
+        raise error
+
+    stand_in = types.ModuleType("homeassistant.components.camera")
+    stand_in.async_get_image = async_get_image
+    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", stand_in)
+    monkeypatch.setattr(
+        sys.modules["homeassistant.components"], "camera", stand_in, raising=False
+    )
+    with caplog.at_level(logging.WARNING):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.front_door"},
+            blocking=True,
+        )
+    (payload,) = _rich_payloads(mqtt_mock)
+    assert "image" not in payload
+    assert "No image from camera.front_door" in caplog.text
+
+
+async def test_unknown_camera_is_an_error(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.typo"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "camera_not_found"
+    assert err.value.translation_placeholders == {"camera": "camera.typo"}
+    assert _rich_payloads(mqtt_mock) == []
+
+
+async def test_registered_camera_without_state_is_tried(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """A camera in the registry (for example not loaded yet) exists: try it."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    er.async_get(hass).async_get_or_create(
+        "camera", "demo", "door", suggested_object_id="registered"
+    )
+    snapshot = AsyncMock(side_effect=HomeAssistantError("not loaded"))
+    with patch(
+        "custom_components.teams_ha_link.services.async_camera_snapshot", snapshot
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.registered"},
+            blocking=True,
+        )
+    snapshot.assert_awaited_once()
+    assert len(_rich_payloads(mqtt_mock)) == 1
+
+
+async def test_at_most_20_waiting_toasts_per_pc(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    data = {"device_id": device, "message": "m"}
+    for _ in range(MAX_PENDING_TOASTS):
+        await hass.services.async_call(DOMAIN, "send_toast", data, blocking=True)
+    toasts = pc_entry.runtime_data.toasts
+    assert toasts.pending_count == MAX_PENDING_TOASTS == 20
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(DOMAIN, "send_toast", data, blocking=True)
+    assert err.value.translation_key == "too_many_toasts"
+    assert len(_rich_payloads(mqtt_mock)) == MAX_PENDING_TOASTS
+
+    # One answer frees a place.
+    _answer(hass, _rich_payloads(mqtt_mock)[0]["id"], None, "dismissed")
+    await hass.async_block_till_done()
+    await hass.services.async_call(DOMAIN, "send_toast", data, blocking=True)
+    assert toasts.pending_count == MAX_PENDING_TOASTS
+
+
+@pytest.mark.parametrize("empty", ["", "   ", None])
+def test_empty_button_id_means_no_id(empty: str | None) -> None:
+    raw = SEND_TOAST_SCHEMA(
+        {
+            "device_id": "x",
+            "message": "m",
+            "buttons": [{"title": "Open door", "id": empty}],
+        }
+    )["buttons"]
+    assert raw == [{"title": "Open door"}]
+    assert toast_buttons(raw) == [ToastButton("open_door", "Open door")]

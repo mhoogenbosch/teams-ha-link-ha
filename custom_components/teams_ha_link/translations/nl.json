@@ -315,6 +315,12 @@
     },
     "pc_reloaded": {
       "message": "{pc} is herladen terwijl het camerabeeld werd opgehaald en heeft de app nog niet opnieuw gehoord. Stuur de melding opnieuw."
+    },
+    "too_many_toasts": {
+      "message": "Er wachten al {max} meldingen op een antwoord op deze pc."
+    },
+    "camera_not_found": {
+      "message": "De camera {camera} bestaat niet."
     }
   },
   "device": {
@@ -348,7 +354,7 @@
         },
         "buttons": {
           "name": "Knoppen",
-          "description": "Tot drie knoppen, elk met een titel en een ID naar keuze (a-z, 0-9 en _). Een titel langer dan 40 tekens wordt afgekapt, net als een lange titel of een lang bericht. Zonder ID wordt die van de titel gemaakt: \"Deur open\" wordt deur_open. Een gewone lijst met titels kan ook."
+          "description": "Tot drie knoppen, elk met een titel en een ID naar keuze (a-z, 0-9 en _). Een titel langer dan 40 tekens wordt afgekapt, net als een lange titel of een lang bericht. Zonder ID (of met een leeg ID) wordt die van de titel gemaakt: \"Deur open\" wordt deur_open. Een gewone lijst met titels kan ook."
         },
         "timeout": {
           "name": "Wachttijd",

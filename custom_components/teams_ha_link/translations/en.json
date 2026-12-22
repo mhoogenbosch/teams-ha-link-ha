@@ -315,6 +315,12 @@
     },
     "pc_reloaded": {
       "message": "{pc} was reloaded while the camera picture was taken and has not heard from the app again yet. Send the toast again."
+    },
+    "too_many_toasts": {
+      "message": "Already {max} toasts are waiting for an answer on this PC."
+    },
+    "camera_not_found": {
+      "message": "The camera {camera} does not exist."
     }
   },
   "device": {
@@ -348,7 +354,7 @@
         },
         "buttons": {
           "name": "Buttons",
-          "description": "Up to three buttons, each with a title and an optional ID (a-z, 0-9 and _). A title longer than 40 characters is cut, like a long title or message. Without an ID it is made from the title: \"Open door\" becomes open_door. A plain list of titles also works."
+          "description": "Up to three buttons, each with a title and an optional ID (a-z, 0-9 and _). A title longer than 40 characters is cut, like a long title or message. Without an ID (or with an empty one) it is made from the title: \"Open door\" becomes open_door. A plain list of titles also works."
         },
         "timeout": {
           "name": "Timeout",
