@@ -350,7 +350,7 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "Een camera waarvan het huidige beeld in de melding staat. Home Assistant maakt de snapshot en stuurt het beeld zelf, nooit een link. Leeg of none betekent geen beeld. Geeft de camera geen beeld, dan gaat de melding zonder beeld."
+          "description": "Een camera waarvan het huidige beeld in de melding staat. Home Assistant maakt de snapshot en stuurt het beeld zelf, nooit een link. Leeg of none betekent geen beeld. Geeft de camera geen beeld, dan gaat de melding zonder beeld. Een camera die niet bestaat stopt de actie met een fout."
         },
         "buttons": {
           "name": "Knoppen",

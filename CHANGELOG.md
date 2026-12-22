@@ -2,7 +2,7 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.3.0 - 2026-12-22
 
 ### New
 
