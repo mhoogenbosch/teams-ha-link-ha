@@ -161,7 +161,6 @@ class TeamsHaLinkConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._device_id is not None and self._info is not None
         if user_input is not None:
             return self._create_pc_entry(self._device_id, self._info)
-        self._set_confirm_only()
         return self.async_show_form(
             step_id="discovery_confirm",
             description_placeholders={
