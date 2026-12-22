@@ -93,8 +93,8 @@ MQTT device plus a companion device.
   more than about a quarter of an hour, the repair "Moving the entities of *PC* waits
   for MQTT" lists them. Usually a retained discovery config of the app was not cleared
   on the broker (see the `write` rule under [Broker security](#broker-security)), or a
-  second app publishes with the same device id. The way out: turn MQTT discovery on and
-  off again in the app's window, so the app clears its discovery configs once more; or
+  second app publishes with the same device id. The way out: turn **Create the entities with MQTT
+  discovery** on and off again in the app's window, so the app clears its discovery configs once more; or
   clear the leftover retained configs
   (`homeassistant/<component>/teamshalink_<device_id>/<key>/config`) on the broker
   yourself, for example with MQTT Explorer. The migration then continues by itself, at
