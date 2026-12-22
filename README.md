@@ -194,16 +194,16 @@ that is offline, the action stops with a clear error instead of sending.
 > `teamshalink/<id>/toast/rich` sees the picture and the id, and if it may also write
 > `teamshalink/<id>/toast/result` it can answer "clicked *Open door*" before you do.
 > Nothing in the message can prevent that. **Do not let a toast answer open a lock, a
-> gate or anything like it** unless the broker's ACL allows writing `toast/result` only
-> to the app's own MQTT user and reading `toast/rich` only to Home Assistant and that
-> user. See [Broker security](#broker-security), which has such an ACL.
+> gate or anything like it** unless an active broker ACL lets only the PC's own MQTT
+> user and Home Assistant (which writes `toast/rich` and could also write `toast/result`)
+> reach these topics. See [Broker security](#broker-security), which has such an ACL.
 
 | Field | | |
 |---|---|---|
 | `device_id` | required | The PC: its Teams HA Link device (the one with the triggers). |
 | `message` | required | The text; longer than 1000 characters is cut. |
 | `title` | optional | The title; longer than 120 characters is cut. |
-| `camera` | optional | A camera entity. Home Assistant takes the snapshot itself and sends the picture, never a link. It is turned upright (EXIF), put on white where it is transparent, and scaled to at most 768 px as a JPEG of at most 256 KiB, so the message stays far below the app's 512 KiB limit. A snapshot above 40 megapixels is refused unread. Empty or `none` means no picture. If the camera gives no usable picture, the toast is sent without one and a warning is logged. |
+| `camera` | optional | A camera entity. Home Assistant takes the snapshot itself and sends the picture, never a link. It is turned upright (EXIF), put on white where it is transparent, and scaled to at most 768 px as a JPEG of at most 256 KiB, so the message stays far below the app's 512 KiB limit. A snapshot above 40 megapixels (JPEG) or 16 megapixels (PNG, WebP, GIF, BMP) is refused unread; other formats are not opened. Empty or `none` means no picture. If the camera gives no usable picture, the toast is sent without one and a warning is logged. |
 | `buttons` | optional | Up to three buttons: a plain list of titles, or `{title, id}` pairs. A title longer than 40 characters is cut, like the title and message (the app does the same); an empty one is refused. An id is 1-32 of `a-z 0-9 _`. Without an id it is made from the title: "Open door" becomes `open_door`. |
 | `timeout` | optional | Seconds the toast waits for a click, 5-300, default 30. |
 
@@ -218,7 +218,7 @@ returns `{"id", "button", "reason"}`:
 | `timeout` | `null` | Nobody reacted in time. With Do not disturb on, the toast goes straight to the notification centre, and a click from there may not reach the app: then this is `timeout` too. |
 | `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, or the app quit while it waited. |
 | `invalid` | `null` | The app refused the request. |
-| `no_answer` | `null` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 15 seconds, or plus 45 seconds with a picture: the app checks pictures one at a time, a check may take up to 30 seconds, and the toast's own timeout only starts once it is shown. |
+| `no_answer` | `null` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 15 seconds, or plus 45 seconds with a picture: the app checks pictures one at a time, a check may take up to 30 seconds, and the toast's own timeout only starts once it is shown. The 45 seconds cover one toast with a picture; a second one queued behind it only runs over if the app's check hangs (it normally takes milliseconds). |
 
 Without `response_variable` the action returns at once. Either way, the same answer also
 fires the event **`teams_ha_link_toast_result`** with `device_id` (the PC's device), `id`,
@@ -353,14 +353,23 @@ topic read homeassistant/status
 Home Assistant's own user keeps access to all of `teamshalink/#`: it reads every PC and
 sends the settings requests.
 
-**Toast answers** ([send_toast](#toast-with-a-camera-picture-and-buttons)). With these
-rules only the PC's own user (and Home Assistant) can write `teamshalink/my_pc/toast/result`,
-and only they can read `teamshalink/my_pc/toast/rich` with its id and camera picture. Keep
-it that way: no other user may have a rule that covers those topics, such as `topic read #`
-or `topic readwrite teamshalink/#` for an MQTT explorer, a bridge or another tool, and
-anonymous access must be off (`allow_anonymous false`). Otherwise that client can read the
-picture and answer a toast in your place. If you cannot set up such an ACL, do not let a
-toast answer unlock anything.
+**Toast answers** ([send_toast](#toast-with-a-camera-picture-and-buttons)). Whoever can
+read `teamshalink/my_pc/toast/rich` sees the id and the camera picture, and whoever can
+also write `teamshalink/my_pc/toast/result` can answer a toast in your place. Before a
+toast answer unlocks anything, check:
+
+- The ACL is really active. Without an `acl_file` every logged-in user may use every
+  topic. With the official Mosquitto add-on that means every Home Assistant user; turn
+  it on with the add-on's `customize` option and an `acl_file`.
+- No other user has a `topic` or `pattern` rule that covers these topics, such as
+  `topic read #`, `topic readwrite teamshalink/#` or `pattern readwrite teamshalink/%u/#`
+  for an MQTT explorer, a bridge or another tool, and anonymous access is off
+  (`allow_anonymous false`).
+- The Mosquitto add-on requires full access (`readwrite #`) for its users
+  `homeassistant` and `addons`. Every add-on that uses the MQTT service credentials can
+  therefore read the picture and answer: trust those add-ons like Home Assistant itself.
+
+If you cannot meet these points, do not let a toast answer unlock anything.
 
 ## Privacy
 

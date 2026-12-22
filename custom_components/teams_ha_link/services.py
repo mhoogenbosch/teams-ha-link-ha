@@ -155,9 +155,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
 
 def _toasts_for_device(
-    hass: HomeAssistant, ha_device_id: str
+    hass: HomeAssistant, ha_device_id: str, *, before: RichToasts | None = None
 ) -> tuple[str, RichToasts]:
-    """Return the PC's title and its rich toasts, or raise a translated error."""
+    """Return the PC's title and its rich toasts, or raise a translated error.
+
+    `before`: the listener found before the snapshot. If the entry was reloaded meanwhile,
+    the new one may not have the app's info yet; that is no proof of an old app.
+    """
     device_id = app_device_id_for_ha_device(hass, ha_device_id)
     if device_id is None:
         raise ServiceValidationError(
@@ -172,6 +176,12 @@ def _toasts_for_device(
         data = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
         if data is None or data.toasts is None:
             break
+        if data.info is None and before is not None and data.toasts is not before:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="pc_reloaded",
+                translation_placeholders={"pc": entry.title},
+            )
         if data.info is None or CAP_TOAST_RICH not in data.info.features:
             # No info yet (app never seen since the start, or cleared), or an app older
             # than 0.2.0: it would ignore the topic, and the action would only time out.
@@ -188,9 +198,9 @@ def _toasts_for_device(
                 translation_placeholders={"pc": entry.title},
             )
         return entry.title, data.toasts
-    raise ServiceValidationError(
-        translation_domain=DOMAIN, translation_key="pc_not_loaded"
-    )
+    # A state of the entry, not a mistake in the call; the same type as the refusal of a
+    # stopped listener in RichToasts.async_send.
+    raise HomeAssistantError(translation_domain=DOMAIN, translation_key="pc_not_loaded")
 
 
 async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
@@ -222,7 +232,9 @@ async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
             )
         # The entry may have been unloaded or reloaded during the snapshot: look the PC
         # up again, so the toast goes through the listener that is loaded now.
-        title, toasts = _toasts_for_device(hass, call.data[ATTR_DEVICE_ID])
+        title, toasts = _toasts_for_device(
+            hass, call.data[ATTR_DEVICE_ID], before=toasts
+        )
 
     future = await toasts.async_send(
         message,

@@ -342,7 +342,7 @@ async def test_send_toast_returns_the_clicked_button(
     call = next(
         c for c in mqtt_mock.async_publish.call_args_list if c.args[0] == RICH_TOPIC
     )
-    assert call.args[2:] == (1, False)  # QoS 1, never retained
+    assert call.args[2:] == (0, False)  # QoS 0, never retained
 
     # `duplicate` is ignored: the waiting toast answers for itself.
     _answer(hass, payload["id"], None, "duplicate")
@@ -463,11 +463,12 @@ async def test_unload_ends_waiting_toasts(
     await hass.async_block_till_done()
     assert events == []
 
-    with pytest.raises(ServiceValidationError) as err:
+    with pytest.raises(HomeAssistantError) as err:
         await hass.services.async_call(
             DOMAIN, "send_toast", {"device_id": device, "message": "m"}, blocking=True
         )
     assert err.value.translation_key == "pc_not_loaded"
+    assert not isinstance(err.value, ServiceValidationError)
 
 
 @pytest.mark.parametrize(
@@ -714,6 +715,7 @@ async def test_services_yaml_and_translations(
         "duplicate_button_id",
         "empty_toast_message",
         "toast_too_large",
+        "pc_reloaded",
     }
     for lang in ("en", "nl"):
         strings = json.loads(
@@ -936,6 +938,22 @@ async def test_reload_during_the_snapshot_uses_the_new_listener(
     assert await task == {"id": payload["id"], "button": None, "reason": "dismissed"}
 
 
+def _script_config(device: str) -> dict[str, Any]:
+    return {
+        "script": {
+            "doorbell": {
+                "sequence": [
+                    {
+                        "action": f"{DOMAIN}.send_toast",
+                        "data": {"device_id": device, "message": "m"},
+                        "response_variable": "toast",
+                    }
+                ]
+            }
+        }
+    }
+
+
 async def test_stopping_the_script_keeps_the_toast(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
@@ -1002,3 +1020,106 @@ async def test_failed_publish_leaves_no_toast(
     async_fire_time_changed(hass, utcnow() + timedelta(seconds=400))
     await hass.async_block_till_done()
     assert events == []
+
+
+def _jpeg_claiming(width: int, height: int) -> bytes:
+    """A small real JPEG whose frame header claims another size."""
+    raw = bytearray(_jpeg(64, 48))
+    sof = raw.index(b"\xff\xc0")
+    raw[sof + 5 : sof + 9] = struct.pack(">HH", height, width)
+    return bytes(raw)
+
+
+def test_shrink_image_limits_per_format() -> None:
+    """16 MP for formats decoded at full size, 40 MP for JPEG (draft scales it down)."""
+    with pytest.raises(ValueError, match="too large"):
+        shrink_image(_png_header_only(4500, 4000))  # 18 MP PNG
+    with pytest.raises(ValueError, match="too large"):
+        shrink_image(_jpeg_claiming(8000, 5200))  # 41.6 MP JPEG
+    # A 35 MP JPEG passes the size check: draft() decodes it at 1/8. This one is only
+    # 64 x 48 inside, so decoding may fail or give grey; either way not "too large".
+    try:
+        shrink_image(_jpeg_claiming(7000, 5000))
+    except Exception as err:
+        assert "too large" not in str(err)
+
+
+def test_shrink_image_only_opens_snapshot_formats() -> None:
+    out = io.BytesIO()
+    Image.new("RGB", (32, 32), "green").save(out, format="TIFF")
+    with pytest.raises(OSError):  # PIL.UnidentifiedImageError
+        shrink_image(out.getvalue())
+    for fmt in ("PNG", "WEBP", "GIF", "BMP"):
+        out = io.BytesIO()
+        Image.new("RGB", (32, 32), "green").save(out, format=fmt)
+        assert shrink_image(out.getvalue())[:2] == b"\xff\xd8"
+
+
+async def test_reload_during_the_snapshot_without_info_yet(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """Right after a reload the app's info may not be back: no claim of an old app."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+
+    async def reload_meanwhile(hass_: HomeAssistant, entity_id: str) -> bytes:
+        assert await hass.config_entries.async_reload(pc_entry.entry_id)
+        return b"\xff\xd8jpeg"
+
+    with (
+        patch(
+            "custom_components.teams_ha_link.services.async_camera_snapshot",
+            reload_meanwhile,
+        ),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call(
+            DOMAIN,
+            "send_toast",
+            {"device_id": device, "message": "m", "camera": "camera.x"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "pc_reloaded"
+    assert _rich_payloads(mqtt_mock) == []
+
+
+async def test_stopping_the_script_during_the_publish_keeps_the_toast(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """A cancel while the publish waits for the broker: the toast stays and answers."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    assert await async_setup_component(hass, "script", _script_config(device))
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    entered = asyncio.Event()
+    published: list[dict[str, Any]] = []
+
+    async def hanging_publish(
+        hass_: HomeAssistant, topic: str, payload: str, *_: Any
+    ) -> None:
+        published.append(json.loads(payload))
+        entered.set()
+        await asyncio.Event().wait()  # the broker never confirms
+
+    with patch(
+        "custom_components.teams_ha_link.toast.mqtt.async_publish", hanging_publish
+    ):
+        await hass.services.async_call(
+            "script", "turn_on", {"entity_id": "script.doorbell"}
+        )
+        await asyncio.wait_for(entered.wait(), 5)
+        await hass.services.async_call(
+            "script", "turn_off", {"entity_id": "script.doorbell"}, blocking=True
+        )
+    assert hass.states.get("script.doorbell").state == "off"
+    toasts = pc_entry.runtime_data.toasts
+    assert toasts.pending_count == 1
+
+    _answer(hass, published[0]["id"], None, "dismissed")
+    await hass.async_block_till_done()
+    assert toasts.pending_count == 0
+    assert [e.data["reason"] for e in events] == ["dismissed"]
