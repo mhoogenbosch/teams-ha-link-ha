@@ -107,6 +107,10 @@ def is_person_entry(entry: ConfigEntry) -> bool:
     return entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_PERSON
 
 
+# Setup and unload return a boolean, not None (#22 N5). Home Assistant 2026.12 wants None
+# from core integrations but still accepts a boolean from custom ones without a warning;
+# 2026.10, the oldest supported version, fails a setup that returns None and asserts a
+# boolean from unload. Switch once the minimum is 2026.12 or later.
 async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) -> bool:
     """Set up a PC or a person aggregate."""
     async_delete_orphaned_pc_removed_issues(hass)

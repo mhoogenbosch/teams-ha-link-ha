@@ -2,6 +2,46 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+### New
+
+- A migration that keeps waiting is now visible (#29). When the app has MQTT discovery
+  off but MQTT keeps entities of the PC loaded for more than about a quarter of an hour
+  (a retained discovery config that was not cleared, or a second app with the same
+  device id), the repair "Moving the entities of *PC* waits for MQTT" lists them and
+  the way out: turn MQTT discovery on and off again in the app's window, or clear the
+  leftover retained configs on the broker. This also works without a click in the repair
+  "Move the entities of *PC* to this integration" (discovery already off in the app).
+  The repair goes away by itself once the migration goes on, and with the entry. Loaded
+  MQTT entities are still never removed.
+  *NL: Een migratie die blijft wachten is nu zichtbaar. Heeft de app MQTT-discovery uit,
+  maar houdt MQTT langer dan ongeveer een kwartier entiteiten van de pc geladen, dan
+  noemt de melding "Verhuizen van de entiteiten van *pc* wacht op MQTT" ze, met de
+  uitweg: MQTT-discovery in de app aan- en weer uitzetten, of de achtergebleven
+  bewaarde configs op de broker wissen. Ook zonder klik in de melding "Entiteiten van
+  *pc* naar deze integratie verplaatsen". De melding verdwijnt vanzelf zodra de
+  migratie verdergaat; geladen MQTT-entiteiten worden nog steeds nooit verwijderd.*
+
+### Fixed
+
+- Adding a PC by hand: a PC that cleared its info message while the "Pick a PC" dialog
+  was open (for example after **Remove app data**) can no longer be added; the dialog
+  says so. A PC that sent new info meanwhile is added with that info (#22).
+  *NL: Een pc met de hand toevoegen: een pc die zijn info-bericht wist terwijl het
+  venster "Kies een pc" openstaat, kan niet meer worden toegevoegd; het venster meldt
+  dat. Stuurt de pc intussen nieuwe info, dan wordt die gebruikt.*
+
+### Maintenance
+
+- The config flow no longer calls `_set_confirm_only()`, a deprecated no-op since Home
+  Assistant 2026.12 (#22). New tests: the cleared-info case of #19 end to end through
+  Home Assistant's MQTT discovery, no device registry churn on repeated identical info,
+  and the app's architecture after a reload.
+  *NL: De config flow roept `_set_confirm_only()` niet meer aan (sinds 2026.12 zonder
+  effect). Nieuwe tests voor #19 via de echte MQTT-discovery, geen onnodige
+  apparaat-updates bij dezelfde info, en de architectuur na herladen.*
+
 ## v0.2.0 - 2026-12-21
 
 ### Heads-up
