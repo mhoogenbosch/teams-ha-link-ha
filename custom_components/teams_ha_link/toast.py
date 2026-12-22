@@ -177,7 +177,10 @@ def shrink_image(raw: bytes) -> bytes:
     with Image.open(io.BytesIO(raw), formats=IMAGE_FORMATS) as img:
         # Only the header is read so far: refuse a huge picture before any decoding.
         width, height = img.size
-        limit = IMAGE_MAX_PIXELS_JPEG if img.format == "JPEG" else IMAGE_MAX_PIXELS
+        # A JPEG with the MP extension opens as "MPO", also with formats=("JPEG",); it
+        # is a JPEG subclass, so draft() scales it down while decoding too.
+        is_jpeg = img.format in ("JPEG", "MPO")
+        limit = IMAGE_MAX_PIXELS_JPEG if is_jpeg else IMAGE_MAX_PIXELS
         if width * height > limit:
             raise ValueError(f"image too large: {width} x {height}")
         # JPEG: let the decoder scale down already (much faster for 4K snapshots).

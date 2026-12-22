@@ -1123,3 +1123,21 @@ async def test_stopping_the_script_during_the_publish_keeps_the_toast(
     await hass.async_block_till_done()
     assert toasts.pending_count == 0
     assert [e.data["reason"] for e in events] == ["dismissed"]
+
+
+def test_shrink_image_treats_mpo_as_jpeg() -> None:
+    """A JPEG with the MP extension opens as MPO: it gets the JPEG limit (40 MP)."""
+    small = Image.new("RGB", (64, 48), "red")
+    out = io.BytesIO()
+    small.save(out, format="MPO", save_all=True, append_images=[small.copy()])
+    raw = bytearray(out.getvalue())
+    sof = raw.index(b"\xff\xc0")
+    raw[sof + 5 : sof + 9] = struct.pack(">HH", 4000, 5000)  # claims 5000 x 4000
+    with Image.open(io.BytesIO(bytes(raw))) as img:
+        assert img.format == "MPO"
+        assert img.size == (5000, 4000)
+    # 20 MP is above the 16 MP of other formats, but passes the size check.
+    try:
+        shrink_image(bytes(raw))
+    except Exception as err:
+        assert "too large" not in str(err)
