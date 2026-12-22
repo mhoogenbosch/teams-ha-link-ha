@@ -13,9 +13,14 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   at most 768 px as a JPEG; without a picture from the camera the toast is sent without
   one. With `response_variable` the action returns `{id, button, reason}`: `clicked`,
   `dismissed`, `timeout`, `suppressed`, `invalid`, or `no_answer` when the app does not
-  answer within the timeout plus 15 seconds. Every toast also fires the event
+  answer within the timeout plus 15 seconds (45 with a picture, because the app checks
+  pictures one at a time before the toast shows). Every toast also fires the event
   `teams_ha_link_toast_result` once. Needs app 0.2.0 or newer; with an older app or an
   offline PC the action stops with a clear error. The README has a doorbell example.
+  **The answer is only as trustworthy as the broker:** a client that can read
+  `toast/rich` and write `toast/result` can answer in your place, so never let a toast
+  answer open a lock without the broker ACL from the README (section Broker security,
+  now with a paragraph on toast answers).
   *NL: Een melding met camerabeeld en knoppen. De actie `teams_ha_link.send_toast` toont
   op één pc (gekozen als apparaat) een melding met titel, bericht, een camerasnapshot naar
   keuze, tot drie knoppen en een wachttijd van 5-300 s. Home Assistant maakt de snapshot
@@ -23,9 +28,14 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   de camera geen beeld, dan gaat de melding zonder. Met `response_variable` geeft de
   actie `{id, button, reason}` terug: `clicked`, `dismissed`, `timeout`, `suppressed`,
   `invalid`, of `no_answer` als de app niet binnen de wachttijd plus 15 seconden
-  antwoordt. Elke melding vuurt ook één keer het event `teams_ha_link_toast_result`. Vraagt
-  app 0.2.0 of nieuwer; bij een oudere app of een offline pc stopt de actie met een
-  duidelijke fout. De README heeft een voorbeeld met de deurbel.*
+  antwoordt (45 met beeld, omdat de app beelden één voor één controleert voordat de
+  melding verschijnt). Elke melding vuurt ook één keer het event
+  `teams_ha_link_toast_result`. Vraagt app 0.2.0 of nieuwer; bij een oudere app of een
+  offline pc stopt de actie met een duidelijke fout. De README heeft een voorbeeld met de
+  deurbel. **Het antwoord is zo betrouwbaar als de broker:** een client die `toast/rich`
+  kan lezen en `toast/result` kan schrijven, kan in jouw plaats antwoorden. Laat een
+  antwoord dus nooit een slot openen zonder de broker-ACL uit de README (sectie Broker
+  security, nu met een alinea over antwoorden op meldingen).*
 
 - A migration that keeps waiting is now visible (#29). When the app has MQTT discovery
   off but MQTT keeps entities of the PC loaded for more than about a quarter of an hour

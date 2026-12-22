@@ -9,11 +9,16 @@ and answers once on `teamshalink/<id>/toast/result` (not retained):
   `suppressed`, `duplicate` or `invalid`.
 
 A request over the app's pre-limit (10, then one per second) is dropped without any
-answer, so every toast has its own deadline here: the toast's timeout plus a margin. Then
-the answer is `no_answer`. `duplicate` is ignored: the waiting toast answers for itself.
+answer, so every toast has its own deadline here: the toast's timeout plus a margin (15 s,
+45 s with a picture). Then the answer is `no_answer`. `duplicate` is ignored: the waiting toast answers for itself.
 
 Every toast ends in exactly one answer, which is the action's response data and also the
 event `teams_ha_link_toast_result`. A late answer after `no_answer` is dropped.
+
+Trust: the answer is only as trustworthy as the broker. Any client that can read
+`toast/rich` sees the id (and the picture) and, if it may write `toast/result`, can answer
+in its place. Nothing in the payload can prevent that; only the broker's ACL can (README,
+"Broker security").
 """
 
 from __future__ import annotations
@@ -52,6 +57,10 @@ MAX_TIMEOUT: Final = 300
 DEFAULT_TIMEOUT: Final = 30
 BUTTON_ID_RE: Final = re.compile(r"[a-z0-9_]{1,32}")
 
+# Larger snapshots are refused before Pillow decodes them (a decompression bomb would
+# otherwise allocate a huge buffer). 40 MP is above any camera snapshot (8K is 33 MP).
+IMAGE_MAX_PIXELS: Final = 40_000_000
+
 # The image: the app scales to at most 768 px anyway and accepts at most 384 KiB decoded.
 # A 768 px JPEG is usually 50-150 KiB; above IMAGE_BUDGET it is made smaller still, so the
 # base64 text (4/3 of it) stays far below the payload limit.
@@ -61,8 +70,16 @@ IMAGE_QUALITIES: Final = (80, 65, 50)
 IMAGE_MIN_SIDE: Final = 160
 
 # Seconds after the toast's own timeout before the answer is `no_answer`: the broker round
-# trip plus the app's image check (milliseconds normally).
+# trip. With a picture also the app's image check: pictures are checked one at a time, a
+# check may take up to 30 s (then `suppressed`), and the toast's own timeout only starts
+# once it is shown (engine.rs in the app). So a toast with a picture gets 45 s.
 ANSWER_MARGIN: Final = 15
+ANSWER_MARGIN_IMAGE: Final = 45
+
+
+class ToastTooLargeError(ValueError):
+    """The `toast/rich` payload would be larger than the app accepts."""
+
 
 REASON_NO_ANSWER: Final = "no_answer"
 REASON_DUPLICATE: Final = "duplicate"
@@ -114,9 +131,10 @@ def rich_payload(
 ) -> str:
     """Return the JSON for `toast/rich`.
 
-    Title and message are cut to what the app shows (it cleans them again). The caller
-    keeps the image within IMAGE_BUDGET, so the payload stays far below MAX_RICH_PAYLOAD;
-    `ValueError` if it does not.
+    Title, message and button titles are cut to what the app shows (it cleans them
+    again); what UTF-8 cannot encode becomes `?`. The caller keeps the image within
+    IMAGE_BUDGET, so the payload stays far below MAX_RICH_PAYLOAD; `ToastTooLargeError`
+    if it does not.
     """
     data: dict[str, Any] = {
         "id": toast_id,
@@ -127,30 +145,44 @@ def rich_payload(
     if image is not None:
         data["image"] = base64.b64encode(image).decode("ascii")
     if buttons:
-        data["buttons"] = [{"id": b.id, "title": b.title} for b in buttons]
+        data["buttons"] = [
+            {"id": b.id, "title": _encodable(b.title[:MAX_BUTTON_TITLE])}
+            for b in buttons
+        ]
     data["timeout"] = timeout
     payload = json.dumps(data, ensure_ascii=False)
     if len(payload.encode("utf-8")) > MAX_RICH_PAYLOAD:
-        raise ValueError("toast payload too large")
+        raise ToastTooLargeError("toast payload too large")
     return payload
 
 
 def shrink_image(raw: bytes) -> bytes:
     """Return the image as a JPEG of at most IMAGE_MAX_SIDE px and IMAGE_BUDGET bytes.
 
-    Blocking (Pillow): run it in the executor. Raises `ValueError` for anything Pillow
-    cannot read, and if even the smallest size does not fit.
+    Blocking (Pillow): run it in the executor. Raises `ValueError` for a picture above
+    IMAGE_MAX_PIXELS and if even the smallest size does not fit; anything Pillow raises
+    for a broken file is passed on (the caller catches every exception). The EXIF
+    orientation is applied, and transparency is put on white.
     """
     # Pillow is a dependency of Home Assistant core itself.
-    from PIL import Image, UnidentifiedImageError  # noqa: PLC0415
+    from PIL import Image, ImageOps  # noqa: PLC0415
 
-    try:
-        with Image.open(io.BytesIO(raw)) as img:
-            # JPEG: let the decoder scale down already (much faster for 4K snapshots).
-            img.draft("RGB", (IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
-            picture = img.convert("RGB")
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as err:
-        raise ValueError(f"unreadable image: {err}") from err
+    with Image.open(io.BytesIO(raw)) as img:
+        # Only the header is read so far: refuse a huge picture before any decoding.
+        width, height = img.size
+        if width * height > IMAGE_MAX_PIXELS:
+            raise ValueError(f"image too large: {width} x {height}")
+        # JPEG: let the decoder scale down already (much faster for 4K snapshots).
+        img.draft("RGB", (IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
+        picture = ImageOps.exif_transpose(img)
+        if picture.mode in ("RGBA", "LA", "PA") or (
+            picture.mode == "P" and "transparency" in picture.info
+        ):
+            rgba = picture.convert("RGBA")
+            picture = Image.new("RGB", rgba.size, "white")
+            picture.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            picture = picture.convert("RGB")
 
     side = IMAGE_MAX_SIDE
     while side >= IMAGE_MIN_SIDE:
@@ -168,7 +200,7 @@ def shrink_image(raw: bytes) -> bytes:
 async def async_camera_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
     """Return a camera's snapshot, shrunk for the toast.
 
-    Raises HomeAssistantError if the camera gives no image or one that cannot be read.
+    Raises HomeAssistantError if the camera gives no image or one that cannot be used.
     """
     # Imported here: the camera integration is only needed for a toast with a picture.
     from homeassistant.components import camera  # noqa: PLC0415
@@ -176,8 +208,10 @@ async def async_camera_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
     image = await camera.async_get_image(hass, entity_id)
     try:
         return await hass.async_add_executor_job(shrink_image, image.content)
-    except ValueError as err:
-        raise HomeAssistantError(str(err)) from err
+    except Exception as err:
+        # Pillow raises many kinds for a broken file (OSError, SyntaxError, struct.error,
+        # EOFError, ...): every one means "no usable picture", never a failed action.
+        raise HomeAssistantError(f"unusable image: {err!r}") from err
 
 
 def parse_result(payload: bytes) -> tuple[str, str | None, str] | None:
@@ -224,6 +258,9 @@ class RichToasts:
         self._result_topic = f"{base}/toast/result"
         self._availability_topic = f"{base}/availability"
         self._pending: dict[str, _Pending] = {}
+        # Set once the entry unloads: a call that was still fetching the snapshot must not
+        # publish on a PC this integration no longer listens to.
+        self._stopped = False
         # The app's retained availability: True online, False offline, None unknown.
         self.online: bool | None = None
 
@@ -249,6 +286,7 @@ class RichToasts:
 
         @callback
         def stop() -> None:
+            self._stopped = True
             unsubscribe_result()
             unsubscribe_availability()
             for toast_id in list(self._pending):
@@ -267,17 +305,28 @@ class RichToasts:
         """Publish one toast and return the future of its one answer.
 
         The future always ends: with the app's answer, or `no_answer` after the toast's
-        timeout plus ANSWER_MARGIN seconds, or when the entry unloads.
+        timeout plus ANSWER_MARGIN (ANSWER_MARGIN_IMAGE with a picture) seconds, or when
+        the entry unloads. Raises a translated HomeAssistantError once the entry is
+        unloaded or if the payload would be too large.
         """
+        if self._stopped:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="pc_not_loaded"
+            )
         toast_id = new_toast_id()
-        payload = rich_payload(
-            toast_id,
-            message,
-            title=title,
-            buttons=buttons,
-            timeout=timeout,
-            image=image,
-        )
+        try:
+            payload = rich_payload(
+                toast_id,
+                message,
+                title=title,
+                buttons=buttons,
+                timeout=timeout,
+                image=image,
+            )
+        except ToastTooLargeError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="toast_too_large"
+            ) from err
         pending = _Pending(
             buttons=frozenset(b.id for b in buttons),
             future=self._hass.loop.create_future(),
@@ -289,12 +338,20 @@ class RichToasts:
             pending.cancel_timer = None
             self._finish(ToastResult(toast_id, None, REASON_NO_ANSWER))
 
-        pending.cancel_timer = async_call_later(
-            self._hass, timeout + ANSWER_MARGIN, deadline
-        )
+        margin = ANSWER_MARGIN if image is None else ANSWER_MARGIN_IMAGE
+        pending.cancel_timer = async_call_later(self._hass, timeout + margin, deadline)
         try:
-            await mqtt.async_publish(self._hass, self._rich_topic, payload, 0, False)
+            # QoS 1: a redelivery reaches the app as the same id, which it answers with
+            # `duplicate`, ignored here. Not retained: a toast is for now only.
+            await mqtt.async_publish(self._hass, self._rich_topic, payload, 1, False)
+        except asyncio.CancelledError:
+            # The caller was cancelled (a stopped script) while the publish waited for the
+            # broker. The MQTT client hands the message over before it waits, so the toast
+            # is most likely on its way: it stays, and its answer or the deadline still
+            # ends it with one event (#12, review L4).
+            raise
         except BaseException:
+            # The publish failed (no broker, MQTT not loaded): there is no toast.
             if pending.cancel_timer is not None:
                 pending.cancel_timer()
             self._pending.pop(toast_id, None)
