@@ -449,6 +449,32 @@ async def test_cleared_info_aborts_the_pending_discovery(hass: HomeAssistant) ->
     assert DEVICE_ID in async_seen_infos(hass)
 
 
+async def test_cleared_info_through_mqtt_discovery(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """#19 end to end, through Home Assistant's own MQTT discovery of the manifest topic.
+
+    The empty payload and the second info are not retained: HA's MQTT client passes on
+    only the first retained message per subscription and topic.
+    """
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(), retain=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _discovery_flows(hass) == [DEVICE_ID]
+    assert DEVICE_ID in async_seen_infos(hass)
+
+    # Remove app data on the PC: the app clears its retained info.
+    async_fire_mqtt_message(hass, INFO_TOPIC, "", retain=False)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _discovery_flows(hass) == []
+    assert DEVICE_ID not in async_seen_infos(hass)
+
+    # The app publishes its info again: the PC is offered again.
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(), retain=False)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _discovery_flows(hass) == [DEVICE_ID]
+    assert DEVICE_ID in async_seen_infos(hass)
+
+
 async def test_cleared_info_leaves_other_discoveries(hass: HomeAssistant) -> None:
     await _discover(hass, info_payload())
     await _discover(
