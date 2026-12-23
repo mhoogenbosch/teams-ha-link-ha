@@ -3,9 +3,15 @@
 A small companion integration for the Windows tray app
 [Teams HA Link](https://github.com/mhoogenbosch/teams-ha-link).
 
-The app already works without this integration: it publishes your Teams status over MQTT
-and Home Assistant picks it up through MQTT Discovery. This integration adds a few things
-on top of that. It never replaces or copies the app's own entities.
+How it fits together: the app on the PC → your MQTT broker → this integration in Home
+Assistant. MQTT stays the transport between the app and the broker. The app also works
+without this integration: then Home Assistant picks up its entities through MQTT Discovery
+(the app's setting **Create the entities with MQTT discovery**, on by default). This
+integration adds the features below, and with app 0.2.0 or newer it can take over the
+PC's entities as one device per PC, keeping every entity_id, its history and statistics
+(see [One device per PC](#one-device-per-pc-migration)). The app's manual explains the PC
+side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/manual.en.md) ·
+[Nederlands](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/handleiding.nl.md).
 
 > Teams HA Link is not affiliated with, endorsed by or sponsored by Microsoft.
 > "Microsoft Teams" is a trademark of Microsoft Corporation.
