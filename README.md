@@ -17,7 +17,12 @@ on top of that. It never replaces or copies the app's own entities.
   and pick it from the list of PCs seen on MQTT.
 - **Update check.** An update entity per PC shows the installed app version next to the
   latest release on GitHub. It checks GitHub at most every six hours, without an account
-  or token. Drafts and pre-releases are ignored.
+  or token. Drafts and pre-releases are ignored. The entity only shows the versions; it has
+  no install button. The app updates itself: from the first version with its auto-updater
+  (after 0.2.x), the installed app installs signed releases on its own, never during a
+  meeting or call, or asks first, as set on the PC (see the app's manual, "Updating").
+  Installing from Home Assistant is planned in
+  [teams-ha-link#94](https://github.com/mhoogenbosch/teams-ha-link/issues/94).
 - **Repairs.** Home Assistant raises a repair issue when a PC runs an app that is a minor
   version (or more) behind, and when the app speaks a newer protocol than this
   integration understands. When a PC removes the app (**Remove app data** clears its
