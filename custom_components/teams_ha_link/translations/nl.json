@@ -96,7 +96,25 @@
     },
     "update": {
       "app": {
-        "name": "App"
+        "name": "App",
+        "state_attributes": {
+          "install_result": {
+            "name": "Installatieverzoek",
+            "state": {
+              "checking": "Zoekt naar de update",
+              "up_to_date": "Geen nieuwere versie gevonden",
+              "waiting": "Installeert op een rustig moment",
+              "asked": "Vraag staat op de pc",
+              "failed": "Mislukt",
+              "disabled": "Updates staan uit in de app",
+              "busy": "App was al bezig met een update",
+              "rate_limited": "Te veel verzoeken",
+              "not_available": "Niet de geïnstalleerde kopie",
+              "version_refused": "Versie voorlopig geweigerd",
+              "no_answer": "Geen antwoord"
+            }
+          }
+        }
       }
     },
     "sensor": {
@@ -321,6 +339,39 @@
     },
     "camera_not_found": {
       "message": "De camera {camera} bestaat niet."
+    },
+    "update_install_unsupported": {
+      "message": "{pc} kan geen updates installeren vanuit Home Assistant: de app is ouder dan de eerste versie met deze functie, of het is niet de geïnstalleerde kopie."
+    },
+    "update_install_pending": {
+      "message": "Een installatieverzoek aan deze pc wacht nog op antwoord."
+    },
+    "update_install_up_to_date": {
+      "message": "{pc} vond geen nieuwere versie dan de versie die draait."
+    },
+    "update_install_failed": {
+      "message": "{pc} kon de update niet zoeken, downloaden of controleren. Het logboek van de app zegt waarom."
+    },
+    "update_install_disabled": {
+      "message": "Updates staan uit in de app op {pc} (Updates: Niet zoeken). Wijzig dat in het venster van de app."
+    },
+    "update_install_busy": {
+      "message": "{pc} is al bezig met zoeken, downloaden of installeren van een update. Probeer het over een paar minuten opnieuw."
+    },
+    "update_install_rate_limited": {
+      "message": "{pc} kreeg te veel installatieverzoeken. Probeer het over 10 minuten opnieuw."
+    },
+    "update_install_not_available": {
+      "message": "{pc} werkt zichzelf niet bij: de app die draait is niet de geïnstalleerde kopie."
+    },
+    "update_install_version_refused": {
+      "message": "{pc} probeert deze versie pas na een herstart van de app opnieuw: hij doorstond eerder een controle niet of startte niet. Kies Zoeken naar updates op de pc om het nu te proberen."
+    },
+    "update_install_no_answer": {
+      "message": "{pc} gaf geen antwoord op het installatieverzoek."
+    },
+    "update_install_other": {
+      "message": "{pc} beantwoordde het installatieverzoek met {status}."
     }
   },
   "device": {

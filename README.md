@@ -23,12 +23,12 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   and pick it from the list of PCs seen on MQTT.
 - **Update check.** An update entity per PC shows the installed app version next to the
   latest release on GitHub. It checks GitHub at most every six hours, without an account
-  or token. Drafts and pre-releases are ignored. The entity only shows the versions; it has
-  no install button. The app updates itself: from version 0.2.2 on (install 0.2.2 once by
-  hand if the PC runs 0.2.1 or older), the installed app installs signed releases on its own, never during a
-  meeting or call, or asks first, as set on the PC (see the app's manual, "Updating").
-  Installing from Home Assistant is planned in
-  [teams-ha-link#94](https://github.com/mhoogenbosch/teams-ha-link/issues/94).
+  or token. Drafts and pre-releases are ignored. The app updates itself: from version 0.2.2
+  on (install 0.2.2 once by hand if the PC runs 0.2.1 or older), the installed app installs
+  signed releases on its own, never during a meeting or call, or asks first, as set on the
+  PC (see the app's manual, "Updating"). With an app that offers it (capability
+  `update_install`, only its installed copy), the entity also gets **Install**: see
+  [Install from Home Assistant](#install-from-home-assistant).
 - **Repairs.** Home Assistant raises a repair issue when a PC runs an app that is a minor
   version (or more) behind, and when the app speaks a newer protocol than this
   integration understands. When a PC removes the app (**Remove app data** clears its
@@ -288,6 +288,42 @@ actions:
           entity_id: lock.front_door
 ```
 
+## Install from Home Assistant
+
+With an app whose installed copy announces `update_install`, the update entity of the PC
+gets an **Install** button (and `update.install` works on it). It asks the app to look for
+the update now. **It never installs by itself:** what happens is decided on the PC, by the
+app's **Updates** setting, which Home Assistant cannot change:
+
+| Updates on the PC | What Install does | Answer |
+|---|---|---|
+| Install automatically | The app looks now, downloads and checks the update, and installs it at the next quiet moment (not in a meeting or call, camera and microphone off) | `waiting` |
+| Ask before installing | The app looks now and shows its Install/Later question on the PC; only the user's Install installs | `asked` |
+| Do not check | Refused | `disabled` (error) |
+
+Home Assistant sends no download link, file or version: the app asks GitHub itself and
+checks the download with its own signature checks. The action ends when the app has the
+update waiting or the question on the PC; the new version shows up in the entity once the
+app has restarted with it. The attribute `install_result` keeps the last answer:
+`checking`, `waiting`, `asked`, `up_to_date`, `failed`, `disabled`, `busy`, `rate_limited`,
+`not_available`, `version_refused` or `no_answer`. Every answer other than `waiting` and
+`asked` is also an error of the action, with the reason:
+
+- `up_to_date`: the app found no newer version (GitHub and the app may differ for a few
+  minutes after a release);
+- `failed`: the check, download or verification failed; the app's log says why;
+- `busy`: the app is already checking, downloading or installing;
+- `rate_limited`: more than 3 requests, then more than one per 10 minutes;
+- `not_available`: the running app is not the installed copy;
+- `version_refused`: this version failed a check or did not start before; the app tries
+  it again after a restart, or with **Check for updates** on the PC;
+- `no_answer`: no answer within 30 seconds, or no final answer within 10 minutes after
+  the app started looking. A later answer still updates `install_result`.
+
+An offline PC, a broker that is not connected, or a second request while one waits are
+errors right away. See [Broker security](#broker-security) for who may send these
+requests.
+
 ## Dashboard card example
 
 A card with the person sensor, one PC's details and a two-week bar chart of meeting
@@ -381,6 +417,14 @@ toast answer unlocks anything, check:
   therefore read the picture and answer: trust those add-ons like Home Assistant itself.
 
 If you cannot meet these points, do not let a toast answer unlock anything.
+
+**Install requests** ([Install from Home Assistant](#install-from-home-assistant)).
+Whoever can write `teamshalink/my_pc/update/install` can make the app look for an update
+now (at most 3 times, then once per 10 minutes) and, with "Ask before installing", show
+its question on the PC. Nothing more: the app installs only at a quiet moment or after the
+user's Install on the PC, and only a signed release that passes its checks. Whoever can
+write `teamshalink/my_pc/update/result` can make the update entity show a wrong answer.
+The ACL above already limits both topics to Home Assistant and the PC's own user.
 
 ## Privacy
 
