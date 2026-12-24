@@ -24,8 +24,8 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
 - **Update check.** An update entity per PC shows the installed app version next to the
   latest release on GitHub. It checks GitHub at most every six hours, without an account
   or token. Drafts and pre-releases are ignored. The entity only shows the versions; it has
-  no install button. The app updates itself: from the first version with its auto-updater
-  (after 0.2.x), the installed app installs signed releases on its own, never during a
+  no install button. The app updates itself: from version 0.2.2 on (install 0.2.2 once by
+  hand if the PC runs 0.2.1 or older), the installed app installs signed releases on its own, never during a
   meeting or call, or asks first, as set on the PC (see the app's manual, "Updating").
   Installing from Home Assistant is planned in
   [teams-ha-link#94](https://github.com/mhoogenbosch/teams-ha-link/issues/94).
