@@ -193,7 +193,11 @@
   "issues": {
     "app_outdated": {
       "title": "Teams HA Link is outdated on {title}",
-      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. Download the new version from the release page and replace the app's .exe file."
+      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. The app updates itself from version 0.2.2 on (setting **Updates** in the app). If this copy does not, install the latest release from the release page once by hand; after that it updates itself."
+    },
+    "app_outdated_install": {
+      "title": "Teams HA Link is outdated on {title}",
+      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. The app updates itself: press **Install** on the update entity of `{title}` to have it look now. Depending on its **Updates** setting, the app installs the update at the next quiet moment or asks on the PC first."
     },
     "unsupported_protocol": {
       "title": "Teams HA Link on {title} is newer than this integration",
@@ -350,13 +354,13 @@
       "message": "{pc} found no newer version than the one it runs."
     },
     "update_install_failed": {
-      "message": "{pc} could not check, download or verify the update. The app's log says why."
+      "message": "{pc} could not check, download or verify the update, or GitHub asked it to wait before it looks again. The app's log says why."
     },
     "update_install_disabled": {
       "message": "Updates are turned off in the app on {pc} (Updates: Do not check). Change it in the app's window."
     },
     "update_install_busy": {
-      "message": "{pc} is already checking, downloading or installing an update. Try again in a few minutes."
+      "message": "{pc} is checking, downloading or installing an update right now and answered at once that it is busy. Try again in a few minutes."
     },
     "update_install_rate_limited": {
       "message": "{pc} received too many install requests. Try again in 10 minutes."

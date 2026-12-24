@@ -123,6 +123,9 @@ class _Pending:
     id: str
     future: asyncio.Future[InstallResult]
     cancel_timer: CALLBACK_TYPE | None = None
+    # Set by the first `checking`: only that one gives FINAL_ANSWER, so a repeated
+    # `checking` cannot keep the request waiting forever.
+    checking: bool = False
 
 
 class InstallRequests:
@@ -140,10 +143,9 @@ class InstallRequests:
         self._last_id: str | None = None
         self._stopped = False
         self._listeners: list[Callable[[], None]] = []
-        # What the app last answered, as one word (see InstallResult.status), and the
-        # version it named. None until the first request.
+        # What the app last answered, as one word (see InstallResult.status). None until
+        # the first request.
         self.status: str | None = None
-        self.version: str | None = None
 
     @property
     def pending(self) -> bool:
@@ -242,8 +244,10 @@ class InstallRequests:
                 _LOGGER.debug("Ignoring an update result for another request")
             return
         if parsed.result == RESULT_CHECKING:
-            self._set_status(parsed)
-            self._set_deadline(pending, FINAL_ANSWER)
+            if not pending.checking:
+                pending.checking = True
+                self._set_status(parsed)
+                self._set_deadline(pending, FINAL_ANSWER)
             return
         self._finish(parsed)
 
@@ -262,6 +266,5 @@ class InstallRequests:
     @callback
     def _set_status(self, result: InstallResult) -> None:
         self.status = result.status
-        self.version = result.version
         for listener in list(self._listeners):
             listener()

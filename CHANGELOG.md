@@ -28,6 +28,20 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   blijft de entiteit alleen-lezen. Vraagt de app-versie na 0.2.2 (app-PR #103). README:
   nieuwe sectie "Install from Home Assistant" en een alinea in "Broker security".*
 
+### Changed
+
+- **Repair "outdated app"** no longer says to replace the .exe by hand. The app updates
+  itself since 0.2.2: when it offers `update_install`, the repair points to **Install**
+  on the PC's update entity; otherwise it says to install the latest release once by
+  hand, after which the app updates itself. A `busy` answer now comes at once while the
+  app is checking, downloading or installing (app PR #103), and the error says so.
+  *NL: **Reparatie "verouderde app"** zegt niet meer dat je de .exe zelf moet vervangen.
+  De app werkt zichzelf bij sinds 0.2.2: meldt hij `update_install`, dan wijst de
+  reparatie naar **Installeren** bij de update-entiteit van de pc; anders zegt hij één keer
+  zelf de nieuwste release te installeren, waarna de app zichzelf bijwerkt. Een
+  `busy`-antwoord komt nu meteen terwijl de app zoekt, downloadt of installeert (app-PR
+  #103), en de foutmelding zegt dat.*
+
 ## v0.3.0 - 2026-12-22
 
 ### New

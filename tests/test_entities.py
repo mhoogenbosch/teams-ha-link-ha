@@ -793,6 +793,8 @@ def test_unknown_features() -> None:
     assert unknown_features(("in_meeting", "managed_settings", "new_thing")) == [
         "new_thing"
     ]
+    # Capabilities are no entities, and not unknown either (#37 review K1).
+    assert unknown_features(("update_install", "toast_rich", "meeting")) == []
 
 
 def test_parse_history_ignores_unknown_keys() -> None:

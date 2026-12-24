@@ -21,6 +21,7 @@ from .const import (
     ISSUE_MIGRATE,
     ISSUE_MIGRATION_WAITING,
     ISSUE_OUTDATED,
+    ISSUE_OUTDATED_INSTALL,
     ISSUE_PC_REMOVED,
     ISSUE_PROTOCOL,
     ISSUE_REMOTE_DISABLED,
@@ -30,6 +31,7 @@ from .const import (
 )
 from .entities import unknown_features
 from .github import LatestRelease
+from .install import CAP_UPDATE_INSTALL
 from .managed import SettingsState, supports_managed_discovery
 from .models import AppInfo, is_outdated_by_minor
 
@@ -227,7 +229,13 @@ def async_update_issues(
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             learn_more_url=latest.url,
-            translation_key=ISSUE_OUTDATED,
+            # The app updates itself since 0.2.2; one that offers `update_install` can be
+            # asked from here (the Install button of its update entity).
+            translation_key=(
+                ISSUE_OUTDATED_INSTALL
+                if CAP_UPDATE_INSTALL in info.features
+                else ISSUE_OUTDATED
+            ),
             translation_placeholders={
                 "title": title,
                 "installed": info.version or "?",

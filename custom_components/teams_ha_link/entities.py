@@ -156,6 +156,7 @@ CAPABILITIES: Final = frozenset(
         "managed_settings",
         "ha_discovery_setting",
         "meeting",
+        "update_install",
     }
 )
 

@@ -193,7 +193,11 @@
   "issues": {
     "app_outdated": {
       "title": "Teams HA Link is verouderd op {title}",
-      "description": "`{title}` draait versie `{installed}`, maar versie `{latest}` is beschikbaar. Download de nieuwe versie via de releasepagina en vervang het .exe-bestand van de app."
+      "description": "`{title}` draait versie `{installed}`, maar versie `{latest}` is beschikbaar. De app werkt zichzelf bij vanaf versie 0.2.2 (instelling **Updates** in de app). Doet deze kopie dat niet, installeer dan één keer zelf de nieuwste release van de releasepagina; daarna werkt hij zichzelf bij."
+    },
+    "app_outdated_install": {
+      "title": "Teams HA Link is verouderd op {title}",
+      "description": "`{title}` draait versie `{installed}`, maar versie `{latest}` is beschikbaar. De app werkt zichzelf bij: druk op **Installeren** bij de update-entiteit van `{title}` om hem nu te laten kijken. Afhankelijk van zijn instelling **Updates** installeert de app de update op het volgende rustige moment of vraagt hij het eerst op de pc."
     },
     "unsupported_protocol": {
       "title": "Teams HA Link op {title} is nieuwer dan deze integratie",
@@ -350,13 +354,13 @@
       "message": "{pc} vond geen nieuwere versie dan de versie die draait."
     },
     "update_install_failed": {
-      "message": "{pc} kon de update niet zoeken, downloaden of controleren. Het logboek van de app zegt waarom."
+      "message": "{pc} kon de update niet zoeken, downloaden of controleren, of GitHub vroeg hem te wachten voor hij opnieuw kijkt. Het logboek van de app zegt waarom."
     },
     "update_install_disabled": {
       "message": "Updates staan uit in de app op {pc} (Updates: Niet zoeken). Wijzig dat in het venster van de app."
     },
     "update_install_busy": {
-      "message": "{pc} is al bezig met zoeken, downloaden of installeren van een update. Probeer het over een paar minuten opnieuw."
+      "message": "{pc} is op dit moment bezig met zoeken, downloaden of installeren van een update en antwoordde meteen dat hij bezig is. Probeer het over een paar minuten opnieuw."
     },
     "update_install_rate_limited": {
       "message": "{pc} kreeg te veel installatieverzoeken. Probeer het over 10 minuten opnieuw."

@@ -17,6 +17,7 @@ from pytest_homeassistant.common import (
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant.typing import MqttMockHAClient
 
+from custom_components.teams_ha_link import install as install_module
 from custom_components.teams_ha_link.install import (
     FINAL_ANSWER,
     FIRST_ANSWER,
@@ -28,6 +29,7 @@ from homeassistant.components.update import UpdateEntityFeature
 from homeassistant.const import ATTR_SUPPORTED_FEATURES
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.entity_component import DATA_INSTANCES
 from homeassistant.util.dt import utcnow
 
 from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, info_payload, release
@@ -300,6 +302,45 @@ async def test_checking_extends_the_deadline(
     with pytest.raises(HomeAssistantError) as err:
         await task
     assert err.value.translation_key == "update_install_no_answer"
+
+
+async def test_only_the_first_checking_extends_the_deadline(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """A repeated `checking` cannot keep a request waiting forever (#37 review K2)."""
+    await _setup(hass, pc_entry, aioclient_mock)
+    with patch.object(
+        install_module, "async_call_later", wraps=install_module.async_call_later
+    ) as later:
+        task = _install(hass)
+        request_id = await _wait_request(mqtt_mock)
+        for _ in range(3):
+            _answer(hass, request_id, "checking")
+            await _settle()
+        assert [c.args[1] for c in later.call_args_list] == [FIRST_ANSWER, FINAL_ANSWER]
+    async_fire_time_changed(hass, utcnow() + timedelta(seconds=FINAL_ANSWER + 60))
+    with pytest.raises(HomeAssistantError) as err:
+        await task
+    assert err.value.translation_key == "update_install_no_answer"
+
+
+async def test_install_without_the_capability_is_refused(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """The entity's own guard, for a call that gets past Home Assistant's feature check
+    (e.g. the capability went away while the call was on its way) (#37 review K4)."""
+    await _setup(hass, pc_entry, aioclient_mock, ["in_meeting", "toast_rich"])
+    entity = hass.data[DATA_INSTANCES]["update"].get_entity(UPDATE_ENTITY)
+    with pytest.raises(ServiceValidationError) as err:
+        await entity.async_install(None, False)
+    assert err.value.translation_key == "update_install_unsupported"
+    assert _requests(mqtt_mock) == []
 
 
 async def test_one_request_at_a_time(

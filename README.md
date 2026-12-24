@@ -30,7 +30,9 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   `update_install`, only its installed copy), the entity also gets **Install**: see
   [Install from Home Assistant](#install-from-home-assistant).
 - **Repairs.** Home Assistant raises a repair issue when a PC runs an app that is a minor
-  version (or more) behind, and when the app speaks a newer protocol than this
+  version (or more) behind (it points to the app's own updater: the **Install** button of
+  the update entity when the app offers it, otherwise one manual install of the latest
+  release, after which the app updates itself), and when the app speaks a newer protocol than this
   integration understands. When a PC removes the app (**Remove app data** clears its
   info message on MQTT and nothing new arrives within 45 seconds), a repair offers to
   remove that PC's integration entry; it asks for confirmation first and clears itself if
@@ -311,8 +313,10 @@ app has restarted with it. The attribute `install_result` keeps the last answer:
 
 - `up_to_date`: the app found no newer version (GitHub and the app may differ for a few
   minutes after a release);
-- `failed`: the check, download or verification failed; the app's log says why;
-- `busy`: the app is already checking, downloading or installing;
+- `failed`: the check, download or verification failed, or GitHub asked the app to wait
+  before it looks again; the app's log says why;
+- `busy`: the app is checking, downloading or installing right now; it answers this at
+  once, so try again in a few minutes;
 - `rate_limited`: more than 3 requests, then more than one per 10 minutes;
 - `not_available`: the running app is not the installed copy;
 - `version_refused`: this version failed a check or did not start before; the app tries
@@ -421,8 +425,10 @@ If you cannot meet these points, do not let a toast answer unlock anything.
 **Install requests** ([Install from Home Assistant](#install-from-home-assistant)).
 Whoever can write `teamshalink/my_pc/update/install` can make the app look for an update
 now (at most 3 times, then once per 10 minutes) and, with "Ask before installing", show
-its question on the PC. Nothing more: the app installs only at a quiet moment or after the
-user's Install on the PC, and only a signed release that passes its checks. Whoever can
+its question on the PC. After Later the app throws the download away, so every new request
+downloads the update again (about 13 MB) and shows the question again: up to about 3 plus
+6 per hour. Installing still needs a quiet moment or the user's Install on the PC, and
+only a signed release that passes its checks is installed. Whoever can
 write `teamshalink/my_pc/update/result` can make the update entity show a wrong answer.
 The ACL above already limits both topics to Home Assistant and the PC's own user.
 
