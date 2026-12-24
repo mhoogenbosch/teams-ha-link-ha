@@ -16,7 +16,8 @@ The original idea was that the info message announces protocol 2. **As built:** 
 stays `1`. The integration v0.1.2 accepts only `protocol == 1` and would otherwise create
 the repair "unsupported protocol" and stop discovering new PCs. The layout of `info` does
 not change; the new functions are announced as capabilities in `features`, after the entity
-keys: `stats_hourly`, `toast_rich`, `managed_settings`, `ha_discovery_setting`, `meeting`.
+keys: `stats_hourly`, `toast_rich`, `managed_settings`, `ha_discovery_setting`, `meeting`,
+and (only from the app's installed copy) `update_install` (section 5).
 The integration switches each function on only when its capability is listed. Protocol 1
 fields stay as they are.
 
@@ -197,3 +198,33 @@ With it, Assist can say how long a meeting has been going on.
   the last message stays retained until the next connect. **`meeting` is therefore only
   valid while `availability` is `online`.**
 - No title and no participants.
+
+## 5. Install requests from the update entity
+
+Goal: the companion's update entity gets an **Install** button that asks the app to look for
+the update now (app issue #94). Home Assistant can never install by itself.
+
+**As built** (capability `update_install`, app PR #103):
+
+| Topic | Direction | Retained | Payload |
+|---|---|---|---|
+| `teamshalink/<id>/update/install` | HA → app | no (retained is ignored) | `{"id": "<1-64 of A-Za-z0-9_->"}`, at most 256 bytes, nothing else |
+| `teamshalink/<id>/update/result` | app → HA | no | `{"id", "result", "reason", "version"}` |
+
+- Only the app's installed copy announces the capability; any other copy answers a request
+  with `refused` / `not_available`.
+- No URL, file or version in the request: the app asks GitHub itself and verifies the
+  download through its own chain.
+- What follows depends on the app's **Updates** setting (`update_mode`, not changeable over
+  MQTT): `auto` checks now and installs the verified update at the next quiet moment
+  (`waiting`); `ask` checks now and shows the Install/Later question on the PC (`asked`);
+  `off` refuses (`disabled`).
+- Answers: `checking` first when the check starts (another answer follows), then one final
+  `result`: `up_to_date`, `waiting` (+ `version`), `asked` (+ `version`), `failed`,
+  `disabled`, or `refused` with `reason` `busy`, `rate_limited`, `not_available` or
+  `version_refused`. `reason` and `version` are `null` otherwise.
+- Rate limit in the app: 3 requests, then one per 10 minutes.
+- The integration (`install.py`) sends one request at a time per PC, waits 30 s for the
+  first answer and 600 s for the final one after `checking`, and shows the last answer in
+  the entity attribute `install_result`. `waiting` and `asked` end the action normally;
+  every other answer, an offline PC and no answer are translated errors.

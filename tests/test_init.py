@@ -224,6 +224,17 @@ async def test_repair_outdated_by_minor(
     }
     assert issue.learn_more_url.endswith("/v0.2.0")
 
+    # An app that offers Install from Home Assistant: the repair points to it.
+    async_fire_mqtt_message(
+        hass,
+        INFO_TOPIC,
+        info_payload(version="0.1.9", features=["in_meeting", "update_install"]),
+    )
+    await hass.async_block_till_done()
+    issue = issues.async_get_issue(DOMAIN, OUTDATED)
+    assert issue is not None
+    assert issue.translation_key == "app_outdated_install"
+
     # Updating the app clears the issue.
     async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(version="0.2.0"))
     await hass.async_block_till_done()

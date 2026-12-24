@@ -53,6 +53,8 @@ RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
 
 # Issue ids (suffixed with the device id).
 ISSUE_OUTDATED: Final = "app_outdated"
+# The same issue for an app that offers Install from Home Assistant (`update_install`).
+ISSUE_OUTDATED_INSTALL: Final = "app_outdated_install"
 ISSUE_PROTOCOL: Final = "unsupported_protocol"
 ISSUE_PC_REMOVED: Final = "pc_removed"
 # Managed settings (#23 part B). "Migrate now": the user asks the app to turn its MQTT

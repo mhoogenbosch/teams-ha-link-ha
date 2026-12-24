@@ -2,6 +2,46 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+### New
+
+- **Install from Home Assistant** (app #94). With an app whose installed copy announces
+  `update_install`, the update entity of the PC gets **Install**. It asks the app to look
+  for the update now; the app never installs because of it: with "Install automatically"
+  the update waits for a quiet moment on the PC, with "Ask before installing" the app shows
+  its question on the PC, with "Do not check" the request is refused. Home Assistant sends
+  no link, file or version. The attribute `install_result` shows the app's last answer;
+  answers other than `waiting` and `asked`, an offline PC and no answer are clear errors
+  of the action. Without the capability (an older app, or a copy that is not installed)
+  the entity stays read-only. Needs the app version after 0.2.2 (app PR #103). README:
+  new section "Install from Home Assistant" and a paragraph in "Broker security".
+  *NL: **Installeren vanuit Home Assistant** (app #94). Met een app waarvan de
+  geïnstalleerde kopie `update_install` meldt, krijgt de update-entiteit van de pc
+  **Installeren**. Dat vraagt de app nu naar de update te kijken; installeren doet de app
+  daardoor nooit vanzelf: bij "Automatisch installeren" wacht de update op een rustig
+  moment op de pc, bij "Eerst vragen" toont de app zijn vraag op de pc, bij "Niet zoeken"
+  wordt het verzoek geweigerd. Home Assistant stuurt geen link, bestand of versie mee. Het
+  attribuut `install_result` toont het laatste antwoord van de app; andere antwoorden dan
+  `waiting` en `asked`, een offline pc en geen antwoord zijn duidelijke fouten van de
+  actie. Zonder de capability (een oudere app, of een kopie die niet geïnstalleerd is)
+  blijft de entiteit alleen-lezen. Vraagt de app-versie na 0.2.2 (app-PR #103). README:
+  nieuwe sectie "Install from Home Assistant" en een alinea in "Broker security".*
+
+### Changed
+
+- **Repair "outdated app"** no longer says to replace the .exe by hand. The app updates
+  itself since 0.2.2: when it offers `update_install`, the repair points to **Install**
+  on the PC's update entity; otherwise it says to install the latest release once by
+  hand, after which the app updates itself. A `busy` answer now comes at once while the
+  app is checking, downloading or installing (app PR #103), and the error says so.
+  *NL: **Reparatie "verouderde app"** zegt niet meer dat je de .exe zelf moet vervangen.
+  De app werkt zichzelf bij sinds 0.2.2: meldt hij `update_install`, dan wijst de
+  reparatie naar **Installeren** bij de update-entiteit van de pc; anders zegt hij één keer
+  zelf de nieuwste release te installeren, waarna de app zichzelf bijwerkt. Een
+  `busy`-antwoord komt nu meteen terwijl de app zoekt, downloadt of installeert (app-PR
+  #103), en de foutmelding zegt dat.*
+
 ## v0.3.0 - 2026-12-22
 
 ### New

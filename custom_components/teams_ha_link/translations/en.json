@@ -96,7 +96,25 @@
     },
     "update": {
       "app": {
-        "name": "App"
+        "name": "App",
+        "state_attributes": {
+          "install_result": {
+            "name": "Install request",
+            "state": {
+              "checking": "Looking for the update",
+              "up_to_date": "No newer version found",
+              "waiting": "Installs at a quiet moment",
+              "asked": "Question shown on the PC",
+              "failed": "Failed",
+              "disabled": "Updates are off in the app",
+              "busy": "App was busy with an update",
+              "rate_limited": "Too many requests",
+              "not_available": "Not the installed copy",
+              "version_refused": "Version refused for now",
+              "no_answer": "No answer"
+            }
+          }
+        }
       }
     },
     "sensor": {
@@ -175,7 +193,11 @@
   "issues": {
     "app_outdated": {
       "title": "Teams HA Link is outdated on {title}",
-      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. Download the new version from the release page and replace the app's .exe file."
+      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. The app updates itself from version 0.2.2 on (setting **Updates** in the app). If this copy does not, install the latest release from the release page once by hand; after that it updates itself."
+    },
+    "app_outdated_install": {
+      "title": "Teams HA Link is outdated on {title}",
+      "description": "`{title}` runs version `{installed}`, but version `{latest}` is available. The app updates itself: press **Install** on the update entity of `{title}` to have it look now. Depending on its **Updates** setting, the app installs the update at the next quiet moment or asks on the PC first."
     },
     "unsupported_protocol": {
       "title": "Teams HA Link on {title} is newer than this integration",
@@ -321,6 +343,39 @@
     },
     "camera_not_found": {
       "message": "The camera {camera} does not exist."
+    },
+    "update_install_unsupported": {
+      "message": "{pc} cannot install updates from Home Assistant: its app is older than the first version with this feature, or it is not the installed copy."
+    },
+    "update_install_pending": {
+      "message": "An install request to this PC is still waiting for its answer."
+    },
+    "update_install_up_to_date": {
+      "message": "{pc} found no newer version than the one it runs."
+    },
+    "update_install_failed": {
+      "message": "{pc} could not check, download or verify the update, or GitHub asked it to wait before it looks again. The app's log says why."
+    },
+    "update_install_disabled": {
+      "message": "Updates are turned off in the app on {pc} (Updates: Do not check). Change it in the app's window."
+    },
+    "update_install_busy": {
+      "message": "{pc} is checking, downloading or installing an update right now and answered at once that it is busy. Try again in a few minutes."
+    },
+    "update_install_rate_limited": {
+      "message": "{pc} received too many install requests. Try again in 10 minutes."
+    },
+    "update_install_not_available": {
+      "message": "{pc} does not update itself: the running app is not the installed copy."
+    },
+    "update_install_version_refused": {
+      "message": "{pc} does not try this version again until the app restarts: it failed a check or did not start before. Use Check for updates on the PC to try it now."
+    },
+    "update_install_no_answer": {
+      "message": "{pc} did not answer the install request."
+    },
+    "update_install_other": {
+      "message": "{pc} answered the install request with {status}."
     }
   },
   "device": {

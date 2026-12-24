@@ -37,6 +37,7 @@ from .const import (
 from .entities import APP_PLATFORMS, unknown_features
 from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
+from .install import InstallRequests
 from .issues import (
     PcRemovedIssueTimer,
     async_delete_issues,
@@ -85,6 +86,9 @@ class PcData:
     migration: PcMigration | None = None
     # Rich toasts and their answers (#12); None only outside a loaded entry.
     toasts: RichToasts | None = None
+    # Install requests to the app and their answers (#94); None only outside a loaded
+    # entry.
+    installs: InstallRequests | None = None
     _listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @callback
@@ -167,6 +171,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     _async_follow_mqtt_device(hass, entry, data, companion.id)
 
     await _async_setup_toasts(hass, entry, data, companion.id)
+    installs = data.installs = InstallRequests(hass, device_id)
+    # Unloading ends a waiting install request with `no_answer`.
+    entry.async_on_unload(await installs.async_subscribe())
 
     entry.async_on_unload(
         data.async_add_listener(
