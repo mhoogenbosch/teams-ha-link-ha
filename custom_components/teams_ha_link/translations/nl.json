@@ -166,6 +166,20 @@
       "minutes_since_last_meeting": {
         "name": "Minuten sinds laatste meeting"
       },
+      "audio_output": {
+        "name": "Audio-uitvoer",
+        "state": {
+          "headset": "Headset",
+          "speakers": "Speakers",
+          "other": "Ander apparaat",
+          "unknown": "Onbekend"
+        },
+        "state_attributes": {
+          "device_name": {
+            "name": "Apparaatnaam"
+          }
+        }
+      },
       "teams_log_health": {
         "name": "Status Teams-log",
         "state": {

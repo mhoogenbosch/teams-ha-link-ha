@@ -66,6 +66,9 @@
       "minutes_since_last_meeting": {
         "default": "mdi:timer-sand"
       },
+      "audio_output": {
+        "default": "mdi:headset"
+      },
       "teams_log_health": {
         "default": "mdi:file-document-check-outline"
       },

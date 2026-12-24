@@ -27,7 +27,16 @@ from .const import CONF_DEVICE_ID, CONF_DEVICES, CONF_PERSON, DOMAIN
 from .helpers import companion_device_identifier, find_mqtt_device
 from .issues import pc_removed_issue_id
 
-TO_REDACT = {"name", "friendly_name", "title", "name_by_user", "original_name"}
+# `device_name`: the sound device's name of "Audio output" (app #4), which can hold a
+# person's name (for example a Bluetooth headset called after its owner).
+TO_REDACT = {
+    "name",
+    "friendly_name",
+    "title",
+    "name_by_user",
+    "original_name",
+    "device_name",
+}
 _PC_NAME_RE = re.compile(r"^Teams HA Link \((.+)\)$")
 DEVICE_ID_PLACEHOLDER = "**device_id**"
 PERSON_PLACEHOLDER = "**person**"

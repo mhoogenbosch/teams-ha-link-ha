@@ -20,6 +20,7 @@ from .entities import (
     KIND_NUMBER,
     KIND_TIMESTAMP,
     AppEntity,
+    parse_audio_attributes,
     parse_enum,
     parse_history,
     parse_number,
@@ -44,7 +45,7 @@ async def async_setup_entry(
 
 
 class AppSensor(AppEntityBase, SensorEntity):
-    """A number of minutes or meetings, the presence or the Teams log health."""
+    """A number of minutes or meetings, the presence, the audio output or the log health."""
 
     # The day history of "Meeting minutes today" is up to a month of days: the recorder
     # would store a copy at every state change. The state and its statistics stay.
@@ -76,6 +77,13 @@ class AppSensor(AppEntityBase, SensorEntity):
 
     @callback
     def handle_attributes(self, payload: bytes) -> None:
-        """Store the day history of "Meeting minutes today"; drop an unreadable one."""
-        attributes: dict[str, Any] | None = parse_history(payload)
+        """Store the attributes the app sends; drop an unreadable payload.
+
+        The day history of "Meeting minutes today", or the device name of "Audio output".
+        """
+        attributes: dict[str, Any] | None
+        if self._description.key == "audio_output":
+            attributes = parse_audio_attributes(payload)
+        else:
+            attributes = parse_history(payload)
         self._attr_extra_state_attributes = attributes or {}

@@ -166,6 +166,20 @@
       "minutes_since_last_meeting": {
         "name": "Minutes since last meeting"
       },
+      "audio_output": {
+        "name": "Audio output",
+        "state": {
+          "headset": "Headset",
+          "speakers": "Speakers",
+          "other": "Other device",
+          "unknown": "Unknown"
+        },
+        "state_attributes": {
+          "device_name": {
+            "name": "Device name"
+          }
+        }
+      },
       "teams_log_health": {
         "name": "Teams log health",
         "state": {
