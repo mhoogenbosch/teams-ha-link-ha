@@ -58,4 +58,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test_current.txt
       - run: pip install -r requirements_test_current.txt
-      - run: python -m pytest -q
+      # `-p pytest_homeassistant` loads Home Assistant's test plugin before the other
+      # entry-point plugins (#38). Its import runs `httpx2.alias_httpx()`, which refuses once
+      # `httpx` is imported, and the `respx` plugin imports `httpx`. pytest loads entry-point
+      # plugins in the order site-packages is listed, which differs per fresh install, so
+      # without this the job failed now and then before any test ran.
+      - run: python -m pytest -q -p pytest_homeassistant
