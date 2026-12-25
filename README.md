@@ -569,6 +569,13 @@ actions:
 **Falling back to a toast.** A popup that cannot show answers `suppressed` at once, so
 the automation can send a plain toast instead (a toast follows its own rules while you
 share, and has no picture here). `mode: restart` lets a second ring start over.
+`continue_on_error: true` keeps the automation going when `show_popup` itself fails (the
+camera gives no usable picture, the PC is offline or not loaded, MQTT is down): Home
+Assistant then leaves `popup` unset, so the template checks `popup is not defined` first
+and the toast follows too. The error still shows in the automation's trace and in the log.
+Invalid data in the action (for example a `width` outside 240-1600) still stops the
+automation. With the PC offline the toast fails as well; a notification to your phone
+covers that case.
 
 ```yaml
 alias: Doorbell on the PC, a toast when the popup cannot show
@@ -585,9 +592,10 @@ actions:
       title: Front door
       camera: camera.front_door
     response_variable: popup
+    continue_on_error: true
   - if:
       - condition: template
-        value_template: "{{ popup.reason == 'suppressed' }}"
+        value_template: "{{ popup is not defined or popup.reason == 'suppressed' }}"
     then:
       - action: teams_ha_link.send_toast
         data:

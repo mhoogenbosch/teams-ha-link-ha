@@ -125,6 +125,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   zelf de nieuwste release te installeren, waarna de app zichzelf bijwerkt. Een
   `busy`-antwoord komt nu meteen terwijl de app zoekt, downloadt of installeert (app-PR
   #103), en de foutmelding zegt dat.*
+- **README: the toast fallback for the camera popup** survives an error of
+  `show_popup` itself (no camera picture, PC offline): `continue_on_error: true`, and the
+  template checks `popup is not defined` first, so the toast follows (app #107).
+  *NL: **README: de terugval op een melding bij de camerapopup** overleeft een fout van
+  `show_popup` zelf (geen camerafoto, pc offline): `continue_on_error: true`, en de
+  template kijkt eerst of `popup` niet gezet is, zodat de melding toch volgt (app #107).*
 
 ## v0.3.0 - 2026-12-22
 
