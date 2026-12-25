@@ -16,7 +16,8 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   data it returns `{id, reason}` (`clicked`, `timeout`, `replaced`, `suppressed`,
   `invalid`, `no_answer` after the timeout plus 20 s); the event
   `teams_ha_link_popup_result` carries the same. Without the capability, a clear error.
-  README: section "Camera popup" with a doorbell example, broker security and privacy.
+  README: section "Camera popup" with a doorbell example, a fallback to a toast when the
+  popup is `suppressed`, broker security and privacy.
   *NL: **Camerapopup** (app #101). Nieuwe actie `teams_ha_link.show_popup`
   (`mdi:image-frame`): met een app die `popup_image` meldt (app-PR #110) stuurt hij een
   camerasnapshot naar de pc, die hem toont in een venster rechtsonder dat nooit de focus
@@ -27,7 +28,8 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   `{id, reason}` terug (`clicked`, `timeout`, `replaced`, `suppressed`, `invalid`,
   `no_answer` na de timeout plus 20 s); het event `teams_ha_link_popup_result` draagt
   hetzelfde. Zonder de capability een duidelijke fout. README: sectie "Camera popup" met
-  een deurbelvoorbeeld, brokerbeveiliging en privacy.*
+  een deurbelvoorbeeld, terugvallen op een melding bij `suppressed`, brokerbeveiliging en
+  privacy.*
 
 - **Screen sharing** (app #3). With an app that lists the entity `screen_sharing` (app PR
   #109), the PC gets the binary sensor *Screen sharing* (`mdi:monitor-share`): on while you

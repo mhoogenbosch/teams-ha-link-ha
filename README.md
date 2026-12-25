@@ -61,7 +61,8 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   [Toast with a camera picture and buttons](#toast-with-a-camera-picture-and-buttons).
 - **Camera popup.** The action `teams_ha_link.show_popup` shows a window with a large
   camera picture in the bottom-right corner of the PC (app #101), in a width you choose; it
-  never takes the focus and the app keeps it away while you share your screen; see
+  never takes the focus and the app keeps it away while you share your screen in Teams (as
+  far as it can see that); see
   [Camera popup](#camera-popup).
 - **Audio output.** With an app that has it (app #4), the PC's sensor *Audio output*
   says where the sound of calls goes: `headset`, `speakers`, `other` or `unknown`, and,
@@ -531,14 +532,15 @@ waits does not end the popup.
 |---|---|
 | `clicked` | You clicked the popup. |
 | `timeout` | It closed after its timeout. |
-| `replaced` | A newer popup took its place. |
-| `suppressed` | Not shown, or taken away: you share your screen in Teams, the PC is locked, a Focus session, a full-screen app or presentation mode is on, or you are in a call and turned **Show camera popups during a call** off in the app. Also: the app's limits reached, the picture could not be read in time, or Windows refused the window. The app never queues a popup for later: an old doorbell picture has no use. |
+| `replaced` | A newer popup took its place. A popup on the screen stays until the newer picture passed the app's checks; a broken newer picture only answers `invalid` itself. |
+| `suppressed` | Not shown, or taken away: you share your screen in Teams (as far as the app can see that: best effort), the PC is locked or another user is signed in, a Focus session is on, a full-screen app or game runs (also a slide show or a full-screen video), presentation mode is on, or you are in a call and turned **Show camera popups during a call** off in the app. A packaged app in a window (Settings, the new Teams) or an open Start menu does not count; Do not disturb turned on by hand without a Focus session is not seen. Also: the app's limits reached, the picture could not be read in time, the app quit, or Windows refused the window. The app never queues a popup for later: an old doorbell picture has no use; see the toast fallback below. |
 | `invalid` | The app refused the request. |
 | `no_answer` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 20 seconds: the timeout starts once the popup is on the screen, after the app has read the picture (at most 10 seconds) and, during a call, looked at Teams again (at most 3 seconds). |
 
 **Privacy.** The app keeps the picture in memory only, never on disk or in its log, and
-does not show it while you share your screen, while the PC is locked or during a Focus
-session. A Do not disturb that you turn on by hand without a Focus session has no public
+does not show it while you share your screen in Teams (as far as it can see that), while
+the PC is locked or during a Focus session; the window is also left out of screen
+recordings where Windows allows it. A Do not disturb that you turn on by hand without a Focus session has no public
 Windows API, so the app cannot see it. The picture does travel over your MQTT broker: see
 [Broker security](#broker-security).
 
@@ -563,6 +565,38 @@ actions:
       timeout: 20
       width: 800
 ```
+
+**Falling back to a toast.** A popup that cannot show answers `suppressed` at once, so
+the automation can send a plain toast instead (a toast follows its own rules while you
+share, and has no picture here). `mode: restart` lets a second ring start over.
+
+```yaml
+alias: Doorbell on the PC, a toast when the popup cannot show
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.front_door_ding
+    from: "off"
+    to: "on"
+actions:
+  - action: teams_ha_link.show_popup
+    data:
+      device_id: 0123456789abcdef0123456789abcdef  # pick the PC in the editor
+      title: Front door
+      camera: camera.front_door
+    response_variable: popup
+  - if:
+      - condition: template
+        value_template: "{{ popup.reason == 'suppressed' }}"
+    then:
+      - action: teams_ha_link.send_toast
+        data:
+          device_id: 0123456789abcdef0123456789abcdef
+          title: Front door
+          message: Someone is at the front door
+```
+
+The event `teams_ha_link_popup_result` works too, in another automation.
 
 ## Install from Home Assistant
 

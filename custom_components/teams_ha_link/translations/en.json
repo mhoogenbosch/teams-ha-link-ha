@@ -451,7 +451,7 @@
     },
     "show_popup": {
       "name": "Show camera popup",
-      "description": "Shows a window with a large camera picture in the bottom-right corner of one PC, for example when the doorbell rings. It never takes the focus and closes after its timeout or with a click. With response data it waits for the answer: why the popup ended or was not shown. The app does not show it while the screen is shared in Teams, while the PC is locked, during a Focus session or a full-screen app, and, if set in the app, during a call. Needs an app with the camera popup.",
+      "description": "Shows a window with a large camera picture in the bottom-right corner of one PC, for example when the doorbell rings. It never takes the focus and closes after its timeout or with a click. With response data it waits for the answer: why the popup ended or was not shown. The app does not show it while the screen is shared in Teams (as far as the app can see that), while the PC is locked, during a Focus session or a full-screen app, and, if set in the app, during a call. Needs an app with the camera popup.",
       "fields": {
         "device_id": {
           "name": "PC",

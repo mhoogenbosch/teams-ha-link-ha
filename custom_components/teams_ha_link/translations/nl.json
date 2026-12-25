@@ -451,7 +451,7 @@
     },
     "show_popup": {
       "name": "Camerapopup tonen",
-      "description": "Toont rechtsonder op één pc een venster met een grote camerafoto, bijvoorbeeld als de deurbel gaat. Het pakt nooit de focus en sluit na de tijdslimiet of met een klik. Met responsgegevens wacht de actie op het antwoord: waarom de popup sloot of niet verscheen. De app toont hem niet terwijl je in Teams je scherm deelt, als de pc vergrendeld is, tijdens een focussessie of een app op volledig scherm en, als je dat in de app instelt, tijdens een gesprek. Vereist een app met de camerapopup.",
+      "description": "Toont rechtsonder op één pc een venster met een grote camerafoto, bijvoorbeeld als de deurbel gaat. Het pakt nooit de focus en sluit na de tijdslimiet of met een klik. Met responsgegevens wacht de actie op het antwoord: waarom de popup sloot of niet verscheen. De app toont hem niet terwijl je in Teams je scherm deelt (voor zover de app dat ziet), als de pc vergrendeld is, tijdens een focussessie of een app op volledig scherm en, als je dat in de app instelt, tijdens een gesprek. Vereist een app met de camerapopup.",
       "fields": {
         "device_id": {
           "name": "Pc",
