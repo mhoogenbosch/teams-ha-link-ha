@@ -6,6 +6,22 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ### New
 
+- **Screen sharing** (app #3). With an app that lists the entity `screen_sharing` (app PR
+  #109), the PC gets the binary sensor *Screen sharing* (`mdi:monitor-share`): on while you
+  share your screen in Teams, unknown when the app cannot tell. Only created for an app
+  that has it; turned off in the app, an existing entity becomes unavailable. While you
+  share, the app holds toasts back; one that is not shown answers `suppressed`, which
+  `teams_ha_link.send_toast` returns as its response like any other reason (README:
+  section "Screen sharing" with an example automation, answer table updated).
+  *NL: **Scherm delen** (app #3). Met een app die de entiteit `screen_sharing` meldt
+  (app-PR #109) krijgt de pc de binaire sensor *Scherm delen* (`mdi:monitor-share`): aan
+  terwijl je in Teams je scherm deelt, onbekend als de app het niet weet. Alleen aangemaakt
+  voor een app die hem heeft; in de app uitgezet wordt een bestaande entiteit
+  onbeschikbaar. Tijdens het delen houdt de app meldingen tegen; een melding die niet
+  getoond wordt antwoordt `suppressed`, wat `teams_ha_link.send_toast` als antwoord
+  teruggeeft zoals elke andere reden (README: sectie "Screen sharing" met een
+  voorbeeldautomatisering, antwoordtabel bijgewerkt).*
+
 - **Idle minutes** (app #5). With an app that lists the entity `idle_minutes` (app PR
   #108), the PC gets the sensor *Idle minutes*: the whole minutes since the last keyboard,
   mouse, touch or pen input (`min`, duration, measurement; it keeps counting through sleep).

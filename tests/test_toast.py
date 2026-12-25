@@ -393,6 +393,27 @@ async def test_concurrent_toasts_each_get_their_own_answer(
     assert await first == {"id": ids["one"], "button": None, "reason": "suppressed"}
 
 
+async def test_suppressed_while_sharing_is_an_answer_not_an_error(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """App #3: a toast the app holds back while the screen is shared (dropped, or no
+    longer current when sharing ends) is answered `suppressed`: the action returns that
+    as its response, it does not raise, and the event carries it too."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    call = _call(
+        hass, {"device_id": device, "message": "Doorbell", "buttons": ["Open"]}
+    )
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    _answer(hass, payload["id"], None, "suppressed")
+    assert await call == {"id": payload["id"], "button": None, "reason": "suppressed"}
+    await hass.async_block_till_done()
+    assert [e.data["reason"] for e in events] == ["suppressed"]
+
+
 async def test_no_answer_after_the_timeout(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,

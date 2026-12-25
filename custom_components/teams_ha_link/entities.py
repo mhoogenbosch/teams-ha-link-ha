@@ -101,8 +101,12 @@ class AppEntity:
     optional: bool = False
 
 
-def _binary(key: str, device_class: str | None = None) -> AppEntity:
-    return AppEntity(key, Platform.BINARY_SENSOR, KIND_ON_OFF, device_class)
+def _binary(
+    key: str, device_class: str | None = None, *, optional: bool = False
+) -> AppEntity:
+    return AppEntity(
+        key, Platform.BINARY_SENSOR, KIND_ON_OFF, device_class, optional=optional
+    )
 
 
 def _minutes(
@@ -141,6 +145,9 @@ APP_ENTITIES: Final[tuple[AppEntity, ...]] = (
     _binary("mic_in_use"),
     _binary("camera_in_use"),
     _binary("session_locked"),
+    # You share your screen in Teams (app #3). No device class fits; the user can turn
+    # the detection off in the app.
+    _binary("screen_sharing", optional=True),
     AppEntity(
         "presence",
         Platform.SENSOR,

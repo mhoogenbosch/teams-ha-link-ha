@@ -371,6 +371,52 @@ async def test_idle_minutes(
     assert hass.states.get(in_meeting).state == STATE_ON
 
 
+async def test_screen_sharing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """App #3: you share your screen in Teams; only for an app that lists it, and
+    unavailable while the user turned the detection off in the app."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    assert _entity_id(hass, "binary_sensor", "screen_sharing") is None
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", "screen_sharing"])
+    )
+    await hass.async_block_till_done()
+    sharing = _entity_id(hass, "binary_sensor", "screen_sharing")
+    assert sharing is not None
+    state = hass.states.get(sharing)
+    assert "device_class" not in state.attributes
+    assert state.attributes["friendly_name"].endswith("Screen sharing")
+
+    _fire(hass, "availability", "online")
+    _fire(hass, "screen_sharing/state", "ON")
+    await hass.async_block_till_done()
+    assert hass.states.get(sharing).state == STATE_ON
+    _fire(hass, "screen_sharing/state", "OFF")
+    await hass.async_block_till_done()
+    assert hass.states.get(sharing).state == STATE_OFF
+    # The app cannot read the Teams window: unknown, never off.
+    _fire(hass, "screen_sharing/state", "None")
+    await hass.async_block_till_done()
+    assert hass.states.get(sharing).state == STATE_UNKNOWN
+
+    # Turned off in the app: the key leaves `info` and the state is cleared.
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=["in_meeting"]))
+    _fire(hass, "screen_sharing/state", b"")
+    await hass.async_block_till_done()
+    assert hass.states.get(sharing).state == STATE_UNAVAILABLE
+    # On again.
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", "screen_sharing"])
+    )
+    _fire(hass, "screen_sharing/state", "ON")
+    await hass.async_block_till_done()
+    assert hass.states.get(sharing).state == STATE_ON
+
+
 @pytest.mark.parametrize(
     ("payload", "expected"),
     [
@@ -620,7 +666,8 @@ async def test_empty_toast_is_refused(
 
 # The app's discovery table, copied literally from `app/src/core/discovery.rs` of
 # mhoogenbosch/teams-ha-link at commit faa07f6 (main, 21-12-2026), plus `audio_output`
-# from app PR #106 (#4) and `idle_minutes` from app PR #108 (#5): ENTITIES, the helpers bs/minutes/count, enum_options and
+# from app PR #106 (#4), `idle_minutes` from app PR #108 (#5) and `screen_sharing` from
+# app PR #109 (#3): ENTITIES, the helpers bs/minutes/count, enum_options and
 # config_payload. Columns: platform, icon,
 # device_class, state_class, unit, entity_category, options (in order), json_attributes,
 # command topic suffix. Update it together with the app.
@@ -711,6 +758,17 @@ APP_DISCOVERY = {
     "session_locked": (
         "binary_sensor",
         "mdi:monitor-lock",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "screen_sharing": (
+        "binary_sensor",
+        "mdi:monitor-share",
         None,
         None,
         None,

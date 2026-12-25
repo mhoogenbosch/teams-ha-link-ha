@@ -27,6 +27,9 @@
       },
       "session_locked": {
         "default": "mdi:monitor-lock"
+      },
+      "screen_sharing": {
+        "default": "mdi:monitor-share"
       }
     },
     "sensor": {

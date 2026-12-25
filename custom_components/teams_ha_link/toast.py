@@ -6,7 +6,8 @@ and answers once on `teamshalink/<id>/toast/result` (not retained):
 - request: `{"id", "title"?, "message", "image"? (base64 PNG/JPEG), "buttons"?
   (at most 3 x {"id", "title"}), "timeout"? (5-300 s)}`, at most 512 KiB;
 - answer: `{"id", "button", "reason"}` with `clicked`, `dismissed`, `timeout`,
-  `suppressed`, `duplicate` or `invalid`.
+  `suppressed`, `duplicate` or `invalid`. `suppressed` also covers a toast the app held
+  back while the screen was shared (app #3): dropped, or no longer current afterwards.
 
 A request over the app's pre-limit (10, then one per second) is dropped without any
 answer, so every toast has its own deadline here: the toast's timeout plus a margin (15 s,
