@@ -64,6 +64,9 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   only when turned on in the app (off by default), the sound device's name as the
   attribute `device_name`; see
   [Audio output](#audio-output).
+- **Idle minutes.** With an app that has it (app #5), the PC's sensor *Idle minutes* counts
+  the whole minutes since the last keyboard or mouse input; see
+  [Idle minutes](#idle-minutes).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in
@@ -270,6 +273,59 @@ actions:
 Unknown or unavailable changes nothing: the speakers stay as they are. There is no
 `not_from` on purpose: the change from `unknown` to `speakers` (for example right after the
 app starts) must still lower them.
+
+## Idle minutes
+
+With an app that announces the entity `idle_minutes` (app PR #108), the PC gets the
+sensor **Idle minutes** (*Inactieve minuten* in Dutch): the whole minutes since the last
+keyboard or mouse input in the Windows session, rounded down (unit `min`, device class
+duration, state class measurement). The app asks Windows only *when* the last input was
+(`GetLastInputInfo`), with no hooks; it never sees which key or button. It goes up at most
+once a minute and back to 0 at the next input.
+
+- It keeps counting while the screen is locked or over Remote Desktop, and input from a
+  tool in the session (a mouse jiggler, remote-control software) counts as input.
+- `unknown` when Windows does not say, and for any value the app would never send (not a
+  plain whole number, or above 71582, the most a 32-bit millisecond counter holds).
+- It is on by default in the app (**Send the idle minutes to Home Assistant**). When the
+  user turns it off, the app leaves it out of its `info`: the integration then does not
+  create it, and shows an existing one as unavailable (delete it if you do not want it
+  back). A cleared or missing `info` does not count as off.
+- With an older app the sensor is not created; with an older integration the app's newer
+  entity is skipped.
+
+### Desk lamp off when you are away from the PC
+
+After ten minutes without input, and not in a meeting (listening without typing is not
+away), the desk lamp goes off. Change the entity ids to your own.
+
+```yaml
+alias: Desk lamp off after 10 minutes without input
+mode: single
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.office_pc_idle_minutes
+    above: 9
+  - trigger: state
+    entity_id: binary_sensor.office_pc_in_meeting
+    to: "off"
+conditions:
+  - condition: numeric_state
+    entity_id: sensor.office_pc_idle_minutes
+    above: 9
+  - condition: state
+    entity_id: binary_sensor.office_pc_in_meeting
+    state: "off"
+actions:
+  - action: light.turn_off
+    target:
+      entity_id: light.desk_lamp
+```
+
+The second trigger turns the lamp off when a meeting ends after you sat still in it. There
+is no `not_from` on purpose: the change from `unknown` to a number above 9 (right after
+the app starts) must still turn the lamp off. Unknown or unavailable does not match
+`above: 9`, so then nothing happens.
 
 ## Toast with a camera picture and buttons
 
@@ -514,7 +570,8 @@ The ACL above already limits both topics to Home Assistant and the PC's own user
 The integration only listens to MQTT through Home Assistant's own MQTT integration. It
 holds no tokens and opens no connections to your PCs. The app never sends sound; the
 sensor *Audio output* only carries the kind of the sound device and, only when turned on in
-the app (off by default), its name (at most 64 characters), which diagnostics remove. The only outside call is the
+the app (off by default), its name (at most 64 characters), which diagnostics remove. The
+sensor *Idle minutes* is only a number of minutes since the last input: no keys, no hooks. The only outside call is the
 public GitHub API for the latest release.
 
 ## Licence

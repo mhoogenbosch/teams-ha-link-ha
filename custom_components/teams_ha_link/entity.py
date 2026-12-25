@@ -61,7 +61,19 @@ class AppEntityBase(Entity):
 
     @property
     def available(self) -> bool:
-        """Available while Home Assistant has the broker and the app says it is online."""
+        """Available while Home Assistant has the broker and the app says it is online.
+
+        An entity the user can turn off in the app (app #5) is also unavailable while the
+        app's `info` is known and does not list it. Without `info` it stays as it is:
+        unknown is not "turned off".
+        """
+        info = self._data.info
+        if (
+            self._description.optional
+            and info is not None
+            and self._description.key not in info.features
+        ):
+            return False
         return self._online is True and mqtt.is_connected(self.hass)
 
     async def async_added_to_hass(self) -> None:
@@ -83,6 +95,8 @@ class AppEntityBase(Entity):
                     self.hass, self._state_topic, self._state_received, encoding=None
                 )
             )
+        if self._description.optional:
+            self.async_on_remove(self._data.async_add_listener(self._info_changed))
         if self._description.attributes:
             self.async_on_remove(
                 await mqtt.async_subscribe(
@@ -95,6 +109,10 @@ class AppEntityBase(Entity):
 
     @callback
     def _connection_changed(self, connected: bool) -> None:
+        self.async_write_ha_state()
+
+    @callback
+    def _info_changed(self) -> None:
         self.async_write_ha_state()
 
     @callback

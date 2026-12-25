@@ -21,9 +21,9 @@ from .entities import (
     KIND_TIMESTAMP,
     AppEntity,
     parse_audio_attributes,
+    parse_bounded_number,
     parse_enum,
     parse_history,
-    parse_number,
     parse_timestamp,
 )
 from .entity import AppEntityBase, async_setup_app_entities
@@ -45,7 +45,10 @@ async def async_setup_entry(
 
 
 class AppSensor(AppEntityBase, SensorEntity):
-    """A number of minutes or meetings, the presence, the audio output or the log health."""
+    """A number of minutes or meetings, the presence, the audio output or the log health.
+
+    Also the idle minutes (app #5): the minutes since the last keyboard or mouse input.
+    """
 
     # The day history of "Meeting minutes today" is up to a month of days: the recorder
     # would store a copy at every state change. The state and its statistics stay.
@@ -68,7 +71,7 @@ class AppSensor(AppEntityBase, SensorEntity):
         kind = self._description.kind
         value: str | int | datetime | None = None
         if kind == KIND_NUMBER:
-            value = parse_number(payload)
+            value = parse_bounded_number(payload, self._description.maximum)
         elif kind == KIND_ENUM:
             value = parse_enum(payload, self._description.options or ())
         elif kind == KIND_TIMESTAMP:

@@ -54,6 +54,10 @@ AUDIO_OUTPUT_OPTIONS: Final = ("headset", "speakers", "other", "unknown")
 # The app cleans the device name and cuts it to 64 characters.
 MAX_DEVICE_NAME: Final = 64
 ATTR_DEVICE_NAME: Final = "device_name"
+# Minutes since the last keyboard or mouse input (app #5). The app computes them from the
+# 32-bit Windows tick count, which wraps after about 49.7 days: more than
+# 2**32 - 1 ms in whole minutes is a value the app never sends.
+MAX_IDLE_MINUTES: Final = (2**32 - 1) // 60_000
 
 _DIGITS_RE = re.compile(r"[0-9]{1,16}")
 # What the app's sanitizer never leaves in a device name (app `core/audiooutput.rs`):
@@ -90,6 +94,11 @@ class AppEntity:
     options: tuple[str, ...] | None = None
     # The app also publishes `teamshalink/<id>/<key>/attributes`.
     attributes: bool = False
+    # Largest number the app sends for this entity; above it the state is unknown.
+    maximum: int | None = None
+    # The user can turn this entity off in the app (app #5): while the app's `info` does
+    # not list the key, the entity is unavailable instead of showing an old value.
+    optional: bool = False
 
 
 def _binary(key: str, device_class: str | None = None) -> AppEntity:
@@ -97,7 +106,12 @@ def _binary(key: str, device_class: str | None = None) -> AppEntity:
 
 
 def _minutes(
-    key: str, state_class: str | None, *, attributes: bool = False
+    key: str,
+    state_class: str | None,
+    *,
+    attributes: bool = False,
+    maximum: int | None = None,
+    optional: bool = False,
 ) -> AppEntity:
     return AppEntity(
         key,
@@ -107,6 +121,8 @@ def _minutes(
         state_class=state_class,
         unit="min",
         attributes=attributes,
+        maximum=maximum,
+        optional=optional,
     )
 
 
@@ -151,6 +167,7 @@ APP_ENTITIES: Final[tuple[AppEntity, ...]] = (
         options=AUDIO_OUTPUT_OPTIONS,
         attributes=True,
     ),
+    _minutes("idle_minutes", _MEASUREMENT, maximum=MAX_IDLE_MINUTES, optional=True),
     AppEntity(
         "teams_log_health",
         Platform.SENSOR,
@@ -231,6 +248,18 @@ def parse_number(payload: bytes) -> int | None:
         return None
     value = int(text)
     return value if value <= MAX_NUMBER else None
+
+
+def parse_bounded_number(payload: bytes, maximum: int | None) -> int | None:
+    """Return a whole number from 0 up to `maximum` (if given), or None.
+
+    Like `parse_number`, so the app's `None`, a sign, a decimal point, padding or
+    anything but plain digits is None; a number above `maximum` too.
+    """
+    value = parse_number(payload)
+    if value is None or (maximum is not None and value > maximum):
+        return None
+    return value
 
 
 def parse_enum(payload: bytes, options: tuple[str, ...]) -> str | None:
