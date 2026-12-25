@@ -23,7 +23,9 @@ from custom_components.teams_ha_link.const import (
 from custom_components.teams_ha_link.entities import (
     APP_ENTITIES,
     MAX_ATTRIBUTES_PAYLOAD,
+    MAX_IDLE_MINUTES,
     parse_audio_attributes,
+    parse_bounded_number,
     parse_enum,
     parse_history,
     parse_number,
@@ -306,6 +308,98 @@ def test_parse_audio_attributes_refuses(payload: bytes) -> None:
     assert parse_audio_attributes(payload) is None
 
 
+async def test_idle_minutes(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """App #5: minutes since the last input; only for an app that lists it, and
+    unavailable while the user turned it off in the app (the key left `info`)."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    # An app without the sensor (older, or with it turned off) gets none.
+    assert _entity_id(hass, "sensor", "idle_minutes") is None
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", "idle_minutes"])
+    )
+    await hass.async_block_till_done()
+    idle = _entity_id(hass, "sensor", "idle_minutes")
+    assert idle is not None
+    state = hass.states.get(idle)
+    assert state.attributes["device_class"] == "duration"
+    assert state.attributes["state_class"] == "measurement"
+    assert state.attributes["unit_of_measurement"] == "min"
+    assert state.attributes["friendly_name"].endswith("Idle minutes")
+
+    _fire(hass, "availability", "online")
+    _fire(hass, "idle_minutes/state", "12")
+    await hass.async_block_till_done()
+    assert hass.states.get(idle).state == "12"
+    # Unreadable on the PC, or nonsense: unknown, never the old value.
+    for payload in ("None", "-1", "1.5", f"{MAX_IDLE_MINUTES + 1}"):
+        _fire(hass, "idle_minutes/state", "3")
+        _fire(hass, "idle_minutes/state", payload)
+        await hass.async_block_till_done()
+        assert hass.states.get(idle).state == STATE_UNKNOWN, payload
+
+    # The user turns the sensor off in the app: the key leaves `info`.
+    _fire(hass, "idle_minutes/state", "4")
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=["in_meeting"]))
+    await hass.async_block_till_done()
+    assert hass.states.get(idle).state == STATE_UNAVAILABLE
+    # A cleared `info` (unknown) does not count as turned off: the entity is available
+    # again and shows what its state topic says. In practice the app clears `info` only
+    # together with its state (Remove app data, a new device id), so that is unknown.
+    async_fire_mqtt_message(hass, INFO_TOPIC, b"")
+    await hass.async_block_till_done()
+    assert hass.states.get(idle).state == "4"
+    _fire(hass, "idle_minutes/state", b"")
+    await hass.async_block_till_done()
+    assert hass.states.get(idle).state == STATE_UNKNOWN
+    _fire(hass, "idle_minutes/state", "4")
+    # On again.
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", "idle_minutes"])
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(idle).state == "4"
+    # Other entities do not care whether `info` lists them.
+    in_meeting = _entity_id(hass, "binary_sensor", "in_meeting")
+    async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=["idle_minutes"]))
+    _fire(hass, "in_meeting/state", "ON")
+    await hass.async_block_till_done()
+    assert hass.states.get(in_meeting).state == STATE_ON
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (b"0", 0),
+        (b"17", 17),
+        (str(MAX_IDLE_MINUTES).encode(), MAX_IDLE_MINUTES),
+        (str(MAX_IDLE_MINUTES + 1).encode(), None),
+        (b"None", None),
+        (b"", None),
+        (b"-1", None),
+        (b"+1", None),
+        (b"1.0", None),
+        (b" 1", None),
+        (b"1\n", None),
+        (b"1e3", None),
+        (b"\xd9\xa1", None),  # Arabic-Indic digit one
+        (b"9" * 17, None),
+    ],
+)
+def test_parse_idle_minutes(payload: bytes, expected: int | None) -> None:
+    assert parse_bounded_number(payload, MAX_IDLE_MINUTES) == expected
+
+
+def test_idle_minutes_bound() -> None:
+    """The largest whole number of minutes in a 32-bit millisecond tick count."""
+    assert MAX_IDLE_MINUTES == 71581
+    assert parse_bounded_number(b"123456", None) == 123456
+
+
 async def test_switch_and_notify_publish_commands(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
@@ -526,7 +620,7 @@ async def test_empty_toast_is_refused(
 
 # The app's discovery table, copied literally from `app/src/core/discovery.rs` of
 # mhoogenbosch/teams-ha-link at commit faa07f6 (main, 21-12-2026), plus `audio_output`
-# from app PR #106 (#4): ENTITIES, the helpers bs/minutes/count, enum_options and
+# from app PR #106 (#4) and `idle_minutes` from app PR #108 (#5): ENTITIES, the helpers bs/minutes/count, enum_options and
 # config_payload. Columns: platform, icon,
 # device_class, state_class, unit, entity_category, options (in order), json_attributes,
 # command topic suffix. Update it together with the app.
@@ -726,6 +820,17 @@ APP_DISCOVERY = {
         None,
         _AUDIO_OUTPUT,
         True,
+        None,
+    ),
+    "idle_minutes": (
+        "sensor",
+        "mdi:account-clock-outline",
+        "duration",
+        _M,
+        "min",
+        None,
+        None,
+        False,
         None,
     ),
     "teams_log_health": (

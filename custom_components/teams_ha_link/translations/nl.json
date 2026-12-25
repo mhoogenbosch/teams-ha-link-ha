@@ -180,6 +180,9 @@
           }
         }
       },
+      "idle_minutes": {
+        "name": "Inactieve minuten"
+      },
       "teams_log_health": {
         "name": "Status Teams-log",
         "state": {

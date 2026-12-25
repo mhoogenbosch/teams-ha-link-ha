@@ -69,6 +69,9 @@
       "audio_output": {
         "default": "mdi:headset"
       },
+      "idle_minutes": {
+        "default": "mdi:account-clock-outline"
+      },
       "teams_log_health": {
         "default": "mdi:file-document-check-outline"
       },
