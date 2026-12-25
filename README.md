@@ -67,6 +67,9 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
 - **Idle minutes.** With an app that has it (app #5), the PC's sensor *Idle minutes* counts
   the whole minutes since the last keyboard, mouse, touch or pen input; see
   [Idle minutes](#idle-minutes).
+- **Screen sharing.** With an app that has it (app #3), the PC's sensor *Screen sharing*
+  is on while you share your screen in Teams; meanwhile the app holds toasts back, see
+  [Screen sharing](#screen-sharing).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in
@@ -333,6 +336,72 @@ is no `not_from` on purpose: the change from `unknown` to a number above 9 (righ
 the app starts) must still turn the lamp off. Unknown or unavailable does not match
 `above: 9`, so then nothing happens.
 
+## Screen sharing
+
+With an app that announces the entity `screen_sharing` (app PR #109), the PC gets the
+binary sensor **Screen sharing** (*Scherm delen* in Dutch, icon `mdi:monitor-share`, no
+device class): on while you share your screen, a window or PowerPoint in a Teams call.
+The app sees that from Teams' own **Stop sharing** button (read with UI Automation, like
+the mute button); it never captures the screen.
+
+- A best effort, not a guarantee: a share that just began can take up to about 15 seconds
+  to be noticed, and when the app cannot tell, toasts are shown.
+- The app looks during a call, also one joined without audio. `off` outside a call;
+  `unknown` during a call when the app cannot read the Teams window (for example Teams in
+  another language than English or Dutch).
+- Once `on` in a call, it stays `on` until Teams shows for at least 5 seconds that sharing
+  stopped, or the call ends; a moment in which the Teams window cannot be read keeps it
+  `on` (and toasts held).
+- Not seen: sharing from other apps (Zoom, a browser, OBS), Teams in a browser, and
+  projecting a display (Win+P).
+- **Toasts while sharing.** While you share, the app holds toasts from Home Assistant back
+  (`teams_ha_link.send_toast` and the notify entity): by default it shows them when sharing
+  ends, but only within their own `timeout` (60 seconds for a plain toast), or, set in the
+  app, drops them. A toast that is not shown answers `suppressed` (see
+  [the answer](#toast-with-a-camera-picture-and-buttons)), so the action returns normally.
+  Toasts of the app that are on screen when sharing starts are taken away (also
+  `suppressed`). An unknown state does not hold toasts back, except right after sharing was
+  seen in the same call (see above). During a call a toast can be up to 3 seconds late: the
+  app first takes a fresh look at the Teams window.
+- It is on by default in the app (**Detect screen sharing in Teams**). When the user turns
+  it off, the app holds nothing back and leaves the entity out of its `info`: the
+  integration then does not create it, and shows an existing one as unavailable.
+
+### A sign while you share your screen
+
+The office door lamp turns orange while you share your screen, and white afterwards.
+
+```yaml
+alias: Door lamp orange while sharing the screen
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.office_pc_screen_sharing
+    to:
+      - "on"
+      - "off"
+actions:
+  - if:
+      - condition: state
+        entity_id: binary_sensor.office_pc_screen_sharing
+        state: "on"
+    then:
+      - action: light.turn_on
+        target:
+          entity_id: light.office_door
+        data:
+          color_name: orange
+    else:
+      - action: light.turn_on
+        target:
+          entity_id: light.office_door
+        data:
+          color_name: white
+```
+
+There is no `not_from` on purpose: the change from `unknown` to `on` (the app starts while
+you share) must still turn the lamp orange.
+
 ## Toast with a camera picture and buttons
 
 The action **`teams_ha_link.send_toast`** shows a toast on one PC, with an optional
@@ -368,7 +437,7 @@ returns `{"id", "button", "reason"}`:
 | `clicked` | `null` | The toast itself was clicked. |
 | `dismissed` | `null` | Closed with the X. |
 | `timeout` | `null` | Nobody reacted in time. With Do not disturb on, the toast goes straight to the notification centre, and a click from there may not reach the app: then this is `timeout` too. |
-| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, or the app quit while it waited. |
+| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, the app quit while it waited, or you shared your screen in Teams (dropped, pushed out of the queue by newer toasts, too many waiting, or expired before sharing ended; see [Screen sharing](#screen-sharing)). |
 | `invalid` | `null` | The app refused the request. |
 | `no_answer` | `null` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 15 seconds, or plus 45 seconds with a picture: the app checks pictures one at a time, a check may take up to 30 seconds, and the toast's own timeout only starts once it is shown. The 45 seconds cover one toast with a picture; a second one queued behind it only runs over if the app's check hangs (it normally takes milliseconds). |
 
@@ -578,7 +647,9 @@ holds no tokens and opens no connections to your PCs. The app never sends sound;
 sensor *Audio output* only carries the kind of the sound device and, only when turned on in
 the app (off by default), its name (at most 64 characters), which diagnostics remove. The
 sensor *Idle minutes* is only a number of minutes since the last input: no keys, no hooks;
-its history does show when someone is active at the PC. The only outside call is the
+its history does show when someone is active at the PC. The sensor *Screen sharing* is
+only on, off or unknown: the app reads a button label in Teams, never the screen. The only
+outside call is the
 public GitHub API for the latest release.
 
 ## Licence

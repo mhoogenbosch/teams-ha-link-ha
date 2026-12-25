@@ -92,6 +92,9 @@
       },
       "session_locked": {
         "name": "Session locked"
+      },
+      "screen_sharing": {
+        "name": "Screen sharing"
       }
     },
     "update": {
