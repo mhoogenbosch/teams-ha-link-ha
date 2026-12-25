@@ -6,6 +6,31 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ### New
 
+- **Camera popup** (app #101). New action `teams_ha_link.show_popup`
+  (`mdi:image-frame`): with an app that announces `popup_image` (app PR #110), it sends a
+  camera snapshot to the PC, which shows it in a window in the bottom-right corner that
+  never takes the focus and closes after `timeout` (5-120 s, default 15) or a click.
+  `width` (240-1600 logical pixels, default 640) sets the size; the app keeps it within
+  90 % of the screen. The picture is a JPEG of at most twice the width (at most 1920 px)
+  and 768 KiB; without a usable picture the action stops with an error. With response
+  data it returns `{id, reason}` (`clicked`, `timeout`, `replaced`, `suppressed`,
+  `invalid`, `no_answer` after the timeout plus 20 s); the event
+  `teams_ha_link_popup_result` carries the same. Without the capability, a clear error.
+  README: section "Camera popup" with a doorbell example, a fallback to a toast when the
+  popup is `suppressed`, broker security and privacy.
+  *NL: **Camerapopup** (app #101). Nieuwe actie `teams_ha_link.show_popup`
+  (`mdi:image-frame`): met een app die `popup_image` meldt (app-PR #110) stuurt hij een
+  camerasnapshot naar de pc, die hem toont in een venster rechtsonder dat nooit de focus
+  pakt en sluit na `timeout` (5-120 s, standaard 15) of een klik. `width` (240-1600
+  logische pixels, standaard 640) bepaalt de grootte; de app houdt hem binnen 90 % van het
+  scherm. De foto is een JPEG van hooguit twee keer de breedte (hooguit 1920 px) en
+  768 KiB; zonder bruikbare foto stopt de actie met een fout. Met responsgegevens geeft hij
+  `{id, reason}` terug (`clicked`, `timeout`, `replaced`, `suppressed`, `invalid`,
+  `no_answer` na de timeout plus 20 s); het event `teams_ha_link_popup_result` draagt
+  hetzelfde. Zonder de capability een duidelijke fout. README: sectie "Camera popup" met
+  een deurbelvoorbeeld, terugvallen op een melding bij `suppressed`, brokerbeveiliging en
+  privacy.*
+
 - **Screen sharing** (app #3). With an app that lists the entity `screen_sharing` (app PR
   #109), the PC gets the binary sensor *Screen sharing* (`mdi:monitor-share`): on while you
   share your screen in Teams, unknown when the app cannot tell. Only created for an app

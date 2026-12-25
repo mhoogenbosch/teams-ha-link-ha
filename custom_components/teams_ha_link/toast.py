@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass
+from functools import partial
 import io
 import json
 import logging
@@ -172,8 +173,12 @@ def rich_payload(
     return payload
 
 
-def shrink_image(raw: bytes) -> bytes:
-    """Return the image as a JPEG of at most IMAGE_MAX_SIDE px and IMAGE_BUDGET bytes.
+def shrink_image(
+    raw: bytes, *, max_side: int = IMAGE_MAX_SIDE, budget: int = IMAGE_BUDGET
+) -> bytes:
+    """Return the image as a JPEG of at most `max_side` px and `budget` bytes.
+
+    The defaults are the toast's; the camera popup (#101) asks for a larger picture.
 
     Blocking (Pillow): run it in the executor. Raises `ValueError` for a picture above
     IMAGE_MAX_PIXELS and if even the smallest size does not fit; anything Pillow raises
@@ -196,7 +201,7 @@ def shrink_image(raw: bytes) -> bytes:
         if width * height > limit:
             raise ValueError(f"image too large: {width} x {height}")
         # JPEG: let the decoder scale down already (much faster for 4K snapshots).
-        img.draft("RGB", (IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
+        img.draft("RGB", (max_side, max_side))
         picture = ImageOps.exif_transpose(img)
         if picture.mode in ("RGBA", "LA", "PA") or (
             picture.mode == "P" and "transparency" in picture.info
@@ -207,21 +212,27 @@ def shrink_image(raw: bytes) -> bytes:
         else:
             picture = picture.convert("RGB")
 
-    side = IMAGE_MAX_SIDE
+    side = max_side
     while side >= IMAGE_MIN_SIDE:
         scaled = picture.copy()
         scaled.thumbnail((side, side), Image.Resampling.LANCZOS)
         for quality in IMAGE_QUALITIES:
             out = io.BytesIO()
             scaled.save(out, format="JPEG", quality=quality, optimize=True)
-            if out.tell() <= IMAGE_BUDGET:
+            if out.tell() <= budget:
                 return out.getvalue()
         side = side * 3 // 4
     raise ValueError("image does not fit the budget")
 
 
-async def async_camera_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
-    """Return a camera's snapshot, shrunk for the toast.
+async def async_camera_snapshot(
+    hass: HomeAssistant,
+    entity_id: str,
+    *,
+    max_side: int = IMAGE_MAX_SIDE,
+    budget: int = IMAGE_BUDGET,
+) -> bytes:
+    """Return a camera's snapshot, shrunk for the toast (or with `max_side`/`budget`).
 
     Raises HomeAssistantError if the camera gives no image or one that cannot be used,
     whatever went wrong: a camera integration may raise anything (aiohttp.ClientError,
@@ -239,7 +250,9 @@ async def async_camera_snapshot(hass: HomeAssistant, entity_id: str) -> bytes:
     lock: asyncio.Lock = hass.data.setdefault(_SHRINK_LOCK, asyncio.Lock())
     try:
         async with lock:
-            return await hass.async_add_executor_job(shrink_image, image.content)
+            return await hass.async_add_executor_job(
+                partial(shrink_image, image.content, max_side=max_side, budget=budget)
+            )
     except Exception as err:
         # Pillow raises many kinds for a broken file (OSError, SyntaxError, struct.error,
         # EOFError, ...): every one means "no usable picture", never a failed action.

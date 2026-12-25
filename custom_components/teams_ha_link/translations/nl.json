@@ -396,6 +396,18 @@
     },
     "update_install_other": {
       "message": "{pc} beantwoordde het installatieverzoek met {status}."
+    },
+    "popup_image_unsupported": {
+      "message": "{pc} kan geen camerapopup tonen: de app is ouder dan de eerste versie met deze functie, of Home Assistant heeft sinds de start niets van de app gehoord."
+    },
+    "popup_no_image": {
+      "message": "Geen bruikbare foto van {camera}, dus er is geen popup naar {pc} gestuurd."
+    },
+    "popup_too_large": {
+      "message": "De popup is te groot voor de app."
+    },
+    "too_many_popups": {
+      "message": "Er wachten al {max} popups op een antwoord op deze pc."
     }
   },
   "device": {
@@ -434,6 +446,32 @@
         "timeout": {
           "name": "Wachttijd",
           "description": "Seconden dat de melding op een klik wacht (5-300). De actie wacht 15 seconden langer op het antwoord (45 met beeld); komt er geen, dan is de reden no_answer."
+        }
+      }
+    },
+    "show_popup": {
+      "name": "Camerapopup tonen",
+      "description": "Toont rechtsonder op één pc een venster met een grote camerafoto, bijvoorbeeld als de deurbel gaat. Het pakt nooit de focus en sluit na de tijdslimiet of met een klik. Met responsgegevens wacht de actie op het antwoord: waarom de popup sloot of niet verscheen. De app toont hem niet terwijl je in Teams je scherm deelt (voor zover de app dat ziet), als de pc vergrendeld is, tijdens een focussessie of een app op volledig scherm en, als je dat in de app instelt, tijdens een gesprek. Vereist een app met de camerapopup.",
+      "fields": {
+        "device_id": {
+          "name": "Pc",
+          "description": "De pc die de popup toont."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Een regel tekst boven de foto."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "De camera waarvan de huidige foto wordt getoond. Home Assistant maakt de snapshot en stuurt de foto zelf, nooit een link. Zonder foto van de camera stopt de actie met een fout."
+        },
+        "timeout": {
+          "name": "Tijdslimiet",
+          "description": "Seconden dat de popup op het scherm blijft (5-120). De actie wacht 20 seconden langer op het antwoord; zonder antwoord is de reden no_answer."
+        },
+        "width": {
+          "name": "Breedte",
+          "description": "Breedte van de foto in pixels bij 100 % schermschaal (240-1600); de hoogte volgt uit de foto. Bij 150 % schaal wordt 640 dan 960 schermpixels. De popup blijft altijd binnen 90 % van het werkgebied van het hoofdscherm, en een kleine foto wordt hooguit twee keer vergroot."
         }
       }
     }
