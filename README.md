@@ -60,8 +60,9 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   clicked button (app 0.2.0 or newer); see
   [Toast with a camera picture and buttons](#toast-with-a-camera-picture-and-buttons).
 - **Audio output.** With an app that has it (app #4), the PC's sensor *Audio output*
-  says where the sound of calls goes: `headset`, `speakers`, `other` or `unknown`, with
-  the sound device's name as the attribute `device_name`; see
+  says where the sound of calls goes: `headset`, `speakers`, `other` or `unknown`, and,
+  only when turned on in the app (off by default), the sound device's name as the
+  attribute `device_name`; see
   [Audio output](#audio-output).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
@@ -203,18 +204,19 @@ Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/b
 
 With an app that announces the entity `audio_output` (app PR #106), the PC gets the
 sensor **Audio output** (*Audio-uitvoer* in Dutch). It is the kind of the PC's default
-**communications** playback device in Windows:
+**communications** playback device in Windows (if you pick another speaker in Teams under
+Settings → Devices, the sensor can differ from what Teams plays on):
 
 | State | Meaning |
 |---|---|
 | `headset` | A headset, headphones or a handset: the sound stays at your ears |
-| `speakers` | Speakers: the call is audible in the room |
-| `other` | Another kind, for example a monitor over HDMI or a line out |
+| `speakers` | Speakers, also a monitor or TV over HDMI or DisplayPort: the call is audible in the room. A headphone jack on such a monitor cannot be told apart and counts as `speakers` too |
+| `other` | Another kind, for example a line out or S/PDIF |
 | `unknown` | No such device, or Windows does not say |
 
 The attribute `device_name` holds the device's name as Windows shows it, for example
-"Headset (Jabra Evolve2 65)", or `null` when the user turned **Send the name of the sound
-device to Home Assistant** off in the app. A state that a later app adds shows as unknown
+"Headset (Jabra Evolve2 65)", only when the user turns on **Send the name of the sound
+device to Home Assistant** in the app; that is off by default, and then it is `null`. A state that a later app adds shows as unknown
 here until you update the integration. With an older app the sensor is not created; with an
 older integration the app's newer entity is skipped (and no migration is offered until you
 update).
@@ -232,7 +234,6 @@ triggers:
     entity_id:
       - binary_sensor.office_pc_in_meeting
       - sensor.office_pc_audio_output
-    not_from: [unavailable, unknown]
     not_to: [unavailable, unknown]
 actions:
   - choose:
@@ -266,7 +267,9 @@ actions:
               volume_level: 0.3
 ```
 
-Unknown or unavailable changes nothing: the speakers stay as they are.
+Unknown or unavailable changes nothing: the speakers stay as they are. There is no
+`not_from` on purpose: the change from `unknown` to `speakers` (for example right after the
+app starts) must still lower them.
 
 ## Toast with a camera picture and buttons
 
@@ -510,8 +513,8 @@ The ACL above already limits both topics to Home Assistant and the PC's own user
 
 The integration only listens to MQTT through Home Assistant's own MQTT integration. It
 holds no tokens and opens no connections to your PCs. The app never sends sound; the
-sensor *Audio output* only carries the kind of the sound device and, unless turned off in
-the app, its name (at most 64 characters), which diagnostics remove. The only outside call is the
+sensor *Audio output* only carries the kind of the sound device and, only when turned on in
+the app (off by default), its name (at most 64 characters), which diagnostics remove. The only outside call is the
 public GitHub API for the latest release.
 
 ## Licence

@@ -250,7 +250,7 @@ async def test_audio_output_and_its_device_name(
     assert state.state == "speakers"
     assert state.attributes["device_name"] == "Speakers (Realtek)"
 
-    # The user turned the name off in the app: null.
+    # The name is off in the app (the default): null.
     _fire(hass, "audio_output/state", "headset")
     _fire(hass, "audio_output/attributes", '{"device_name": null}')
     await hass.async_block_till_done()
@@ -280,6 +280,17 @@ async def test_audio_output_and_its_device_name(
         (b'{"device_name": " padded"}', None),
         (b'{"device_name": "Ear\\u202ebuds"}', None),
         (b'{"device_name": "line\\nbreak"}', None),
+        # Lone surrogates, which only a JSON escape can bring in (the app never sends one).
+        (b'{"device_name": "Head\\ud800set"}', None),
+        (b'{"device_name": "Head\\udfffset"}', None),
+        # White space the app makes one plain space: no-break, line and paragraph
+        # separators, two spaces.
+        (b'{"device_name": "Head\\u00a0set"}', None),
+        (b'{"device_name": "Head\\u2028set"}', None),
+        (b'{"device_name": "Head\\u2029set"}', None),
+        (b'{"device_name": "Head  set"}', None),
+        # A real surrogate pair (one character outside the BMP) is fine.
+        (b'{"device_name": "Headset \\ud83c\\udfa7"}', "Headset \U0001f3a7"),
         (b'{"device_name": "' + b"x" * 65 + b'"}', None),
         (b'{"device_name": "' + "é".encode() * 64 + b'"}', "é" * 64),
     ],

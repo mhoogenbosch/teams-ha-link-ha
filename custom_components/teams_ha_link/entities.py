@@ -56,11 +56,16 @@ MAX_DEVICE_NAME: Final = 64
 ATTR_DEVICE_NAME: Final = "device_name"
 
 _DIGITS_RE = re.compile(r"[0-9]{1,16}")
-# Control characters and invisible format characters (bidi, zero-width, BOM), which the
-# app never sends in a device name.
+# What the app's sanitizer never leaves in a device name (app `core/audiooutput.rs`):
+# control characters and invisible format characters (bidi, zero-width, BOM, tags), white
+# space other than a plain space (the app makes every run of white space, also a no-break
+# space or a line or paragraph separator, one plain space), and lone surrogates (a Rust
+# string cannot hold one; only a JSON escape such as "\ud800" can bring one in here).
 _UNSAFE_TEXT_RE = re.compile(
     "[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e"
-    "\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000e0000-\U000e007f]"
+    "\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000e0000-\U000e007f"
+    "\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+    "\ud800-\udfff]"
 )
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
@@ -291,9 +296,10 @@ def parse_audio_attributes(payload: bytes) -> dict[str, Any] | None:
     """Return `{"device_name": str | None}` from `audio_output/attributes`, or None.
 
     The app sends `{"device_name": "<name>"}`, or `null` when the name is unknown or the
-    user turned sending it off. A name that is not a string, empty, longer than
-    MAX_DEVICE_NAME or holds control or invisible format characters becomes `None`: the
-    app never sends such a name. Other keys are ignored.
+    user did not turn sending it on (off by default). A name that is not a string, empty,
+    longer than MAX_DEVICE_NAME, padded, or holds control or invisible format characters,
+    white space other than single plain spaces, or lone surrogates becomes `None`: the
+    app's sanitizer never sends such a name. Other keys are ignored.
     """
     text = _text(payload, MAX_ATTRIBUTES_PAYLOAD)
     if text is None:
@@ -309,6 +315,7 @@ def parse_audio_attributes(payload: bytes) -> dict[str, Any] | None:
         isinstance(name, str)
         and 0 < len(name) <= MAX_DEVICE_NAME
         and name.strip() == name
+        and "  " not in name
         and not _UNSAFE_TEXT_RE.search(name)
     ):
         name = None
