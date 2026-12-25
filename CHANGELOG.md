@@ -7,22 +7,25 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 ### New
 
 - **Idle minutes** (app #5). With an app that lists the entity `idle_minutes` (app PR
-  #108), the PC gets the sensor *Idle minutes*: the whole minutes since the last keyboard
-  or mouse input (`min`, duration, measurement). Only plain whole numbers from 0 to 71582
-  (the most a 32-bit millisecond tick count holds) are accepted, anything else is unknown.
+  #108), the PC gets the sensor *Idle minutes*: the whole minutes since the last keyboard,
+  mouse, touch or pen input (`min`, duration, measurement; it keeps counting through sleep).
+  Only plain whole numbers from 0 to 71581 (what the app can send from a 32-bit millisecond
+  tick count) are accepted, anything else is unknown.
   Only created for an app that has it; when the user turns the sensor off in the app the
   key leaves `info` and an existing entity becomes unavailable (a cleared `info` does not
-  count). Diagnostics show it as is: it is only a number. README: new section "Idle
+  count). Diagnostics show it as is: it is only a number,
+  though its history shows when someone is active (README: privacy note). README: new section "Idle
   minutes" with an automation that turns the desk lamp off after ten quiet minutes outside
   a meeting.
   *NL: **Inactieve minuten** (app #5). Met een app die de entiteit `idle_minutes` meldt
   (app-PR #108) krijgt de pc de sensor *Inactieve minuten*: de hele minuten sinds de
-  laatste toetsenbord- of muisinvoer (`min`, duur, meting). Alleen gewone hele getallen van
-  0 tot 71582 (het maximum van een 32-bits milliseconde-teller) worden geaccepteerd, de
-  rest is onbekend. Alleen aangemaakt voor een app die hem heeft; zet de gebruiker de sensor
+  laatste invoer met toetsenbord, muis, aanraking of pen (`min`, duur, meting; telt door
+  tijdens slaapstand). Alleen gewone hele getallen van 0 tot 71581 (wat de app uit een
+  32-bits milliseconde-teller kan sturen) worden geaccepteerd, de rest is onbekend. Alleen aangemaakt voor een app die hem heeft; zet de gebruiker de sensor
   in de app uit, dan verdwijnt de sleutel uit `info` en wordt een bestaande entiteit
   onbeschikbaar (een gewiste `info` telt niet). De diagnose toont hem zoals hij is: het is
-  alleen een getal. README: nieuwe sectie "Idle minutes" met een automatisering die de
+  alleen een getal, al laat de geschiedenis zien wanneer iemand actief is (README:
+  privacynoot). README: nieuwe sectie "Idle minutes" met een automatisering die de
   bureaulamp uitzet na tien stille minuten buiten een vergadering.*
 
 - **Audio output** (app #4). With an app that lists the entity `audio_output` (app PR

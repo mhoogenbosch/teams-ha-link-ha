@@ -65,7 +65,7 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   attribute `device_name`; see
   [Audio output](#audio-output).
 - **Idle minutes.** With an app that has it (app #5), the PC's sensor *Idle minutes* counts
-  the whole minutes since the last keyboard or mouse input; see
+  the whole minutes since the last keyboard, mouse, touch or pen input; see
   [Idle minutes](#idle-minutes).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
@@ -278,15 +278,21 @@ app starts) must still lower them.
 
 With an app that announces the entity `idle_minutes` (app PR #108), the PC gets the
 sensor **Idle minutes** (*Inactieve minuten* in Dutch): the whole minutes since the last
-keyboard or mouse input in the Windows session, rounded down (unit `min`, device class
+keyboard, mouse, touch or pen input in the Windows session, rounded down (unit `min`, device class
 duration, state class measurement). The app asks Windows only *when* the last input was
 (`GetLastInputInfo`), with no hooks; it never sees which key or button. It goes up at most
 once a minute and back to 0 at the next input.
 
-- It keeps counting while the screen is locked or over Remote Desktop, and input from a
-  tool in the session (a mouse jiggler, remote-control software) counts as input.
+- It keeps counting while the screen is locked or over Remote Desktop, and also while the
+  PC sleeps or hibernates (after waking it shows, for example, 480 until the first input).
+  Input from a tool in the session (a mouse jiggler, remote-control software) counts as
+  input.
 - `unknown` when Windows does not say, and for any value the app would never send (not a
-  plain whole number, or above 71582, the most a 32-bit millisecond counter holds).
+  plain whole number, or above 71581: a 32-bit millisecond counter wraps after about
+  49.7 days, and the app reads its last minute as 0).
+- Privacy: it is one number, sent only to your own broker, but its history in the recorder
+  does show when someone is active at the PC (an activity profile). Turn it off in the app
+  if you do not want that.
 - It is on by default in the app (**Send the idle minutes to Home Assistant**). When the
   user turns it off, the app leaves it out of its `info`: the integration then does not
   create it, and shows an existing one as unavailable (delete it if you do not want it
@@ -571,7 +577,8 @@ The integration only listens to MQTT through Home Assistant's own MQTT integrati
 holds no tokens and opens no connections to your PCs. The app never sends sound; the
 sensor *Audio output* only carries the kind of the sound device and, only when turned on in
 the app (off by default), its name (at most 64 characters), which diagnostics remove. The
-sensor *Idle minutes* is only a number of minutes since the last input: no keys, no hooks. The only outside call is the
+sensor *Idle minutes* is only a number of minutes since the last input: no keys, no hooks;
+its history does show when someone is active at the PC. The only outside call is the
 public GitHub API for the latest release.
 
 ## Licence

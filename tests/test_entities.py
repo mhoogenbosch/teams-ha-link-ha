@@ -347,10 +347,16 @@ async def test_idle_minutes(
     async_fire_mqtt_message(hass, INFO_TOPIC, info_payload(features=["in_meeting"]))
     await hass.async_block_till_done()
     assert hass.states.get(idle).state == STATE_UNAVAILABLE
-    # A cleared `info` (unknown) does not count as turned off.
+    # A cleared `info` (unknown) does not count as turned off: the entity is available
+    # again and shows what its state topic says. In practice the app clears `info` only
+    # together with its state (Remove app data, a new device id), so that is unknown.
     async_fire_mqtt_message(hass, INFO_TOPIC, b"")
     await hass.async_block_till_done()
     assert hass.states.get(idle).state == "4"
+    _fire(hass, "idle_minutes/state", b"")
+    await hass.async_block_till_done()
+    assert hass.states.get(idle).state == STATE_UNKNOWN
+    _fire(hass, "idle_minutes/state", "4")
     # On again.
     async_fire_mqtt_message(
         hass, INFO_TOPIC, info_payload(features=["in_meeting", "idle_minutes"])
@@ -390,7 +396,7 @@ def test_parse_idle_minutes(payload: bytes, expected: int | None) -> None:
 
 def test_idle_minutes_bound() -> None:
     """The largest whole number of minutes in a 32-bit millisecond tick count."""
-    assert MAX_IDLE_MINUTES == 71582
+    assert MAX_IDLE_MINUTES == 71581
     assert parse_bounded_number(b"123456", None) == 123456
 
 
@@ -818,7 +824,7 @@ APP_DISCOVERY = {
     ),
     "idle_minutes": (
         "sensor",
-        "mdi:keyboard-off-outline",
+        "mdi:account-clock-outline",
         "duration",
         _M,
         "min",

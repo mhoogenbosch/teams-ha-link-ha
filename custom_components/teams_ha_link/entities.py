@@ -54,10 +54,10 @@ AUDIO_OUTPUT_OPTIONS: Final = ("headset", "speakers", "other", "unknown")
 # The app cleans the device name and cuts it to 64 characters.
 MAX_DEVICE_NAME: Final = 64
 ATTR_DEVICE_NAME: Final = "device_name"
-# Minutes since the last keyboard or mouse input (app #5). The app computes them from the
-# 32-bit Windows tick count, which wraps after about 49.7 days: more than
-# 2**32 - 1 ms in whole minutes is a value the app never sends.
-MAX_IDLE_MINUTES: Final = (2**32 - 1) // 60_000
+# Minutes since the last keyboard, mouse, touch or pen input (app #5). The app computes
+# them from the 32-bit Windows tick count, which wraps after about 49.7 days, and reads the
+# last minute before the wrap as 0 (app `core/idle.rs`): it never sends more than 71581.
+MAX_IDLE_MINUTES: Final = (2**32 - 1 - 60_000) // 60_000
 
 _DIGITS_RE = re.compile(r"[0-9]{1,16}")
 # What the app's sanitizer never leaves in a device name (app `core/audiooutput.rs`):

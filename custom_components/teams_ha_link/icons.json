@@ -70,7 +70,7 @@
         "default": "mdi:headset"
       },
       "idle_minutes": {
-        "default": "mdi:keyboard-off-outline"
+        "default": "mdi:account-clock-outline"
       },
       "teams_log_health": {
         "default": "mdi:file-document-check-outline"

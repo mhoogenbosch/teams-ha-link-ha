@@ -47,7 +47,7 @@ async def async_setup_entry(
 class AppSensor(AppEntityBase, SensorEntity):
     """A number of minutes or meetings, the presence, the audio output or the log health.
 
-    Also the idle minutes (app #5): the minutes since the last keyboard or mouse input.
+    Also the idle minutes (app #5): the minutes since the last input.
     """
 
     # The day history of "Meeting minutes today" is up to a month of days: the recorder
