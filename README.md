@@ -344,18 +344,25 @@ device class): on while you share your screen, a window or PowerPoint in a Teams
 The app sees that from Teams' own **Stop sharing** button (read with UI Automation, like
 the mute button); it never captures the screen.
 
-- `off` outside a call; `unknown` during a call when the app cannot read the Teams window
-  (for example Teams in another language than English or Dutch).
+- A best effort, not a guarantee: a share that just began can take up to about 15 seconds
+  to be noticed, and when the app cannot tell, toasts are shown.
+- The app looks during a call, also one joined without audio. `off` outside a call;
+  `unknown` during a call when the app cannot read the Teams window (for example Teams in
+  another language than English or Dutch).
+- Once `on` in a call, it stays `on` until Teams shows for at least 5 seconds that sharing
+  stopped, or the call ends; a moment in which the Teams window cannot be read keeps it
+  `on` (and toasts held).
 - Not seen: sharing from other apps (Zoom, a browser, OBS), Teams in a browser, and
-  projecting a display (Win+P). A share that just began can take up to about 15 seconds to
-  show on the sensor.
+  projecting a display (Win+P).
 - **Toasts while sharing.** While you share, the app holds toasts from Home Assistant back
   (`teams_ha_link.send_toast` and the notify entity): by default it shows them when sharing
   ends, but only within their own `timeout` (60 seconds for a plain toast), or, set in the
   app, drops them. A toast that is not shown answers `suppressed` (see
   [the answer](#toast-with-a-camera-picture-and-buttons)), so the action returns normally.
   Toasts of the app that are on screen when sharing starts are taken away (also
-  `suppressed`). An unknown state does not hold toasts back.
+  `suppressed`). An unknown state does not hold toasts back, except right after sharing was
+  seen in the same call (see above). During a call a toast can be up to 3 seconds late: the
+  app first takes a fresh look at the Teams window.
 - It is on by default in the app (**Detect screen sharing in Teams**). When the user turns
   it off, the app holds nothing back and leaves the entity out of its `info`: the
   integration then does not create it, and shows an existing one as unavailable.
@@ -430,7 +437,7 @@ returns `{"id", "button", "reason"}`:
 | `clicked` | `null` | The toast itself was clicked. |
 | `dismissed` | `null` | Closed with the X. |
 | `timeout` | `null` | Nobody reacted in time. With Do not disturb on, the toast goes straight to the notification centre, and a click from there may not reach the app: then this is `timeout` too. |
-| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, the app quit while it waited, or you shared your screen in Teams (dropped, or no longer current when sharing ended; see [Screen sharing](#screen-sharing)). |
+| `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, the app quit while it waited, or you shared your screen in Teams (dropped, pushed out of the queue by newer toasts, too many waiting, or expired before sharing ended; see [Screen sharing](#screen-sharing)). |
 | `invalid` | `null` | The app refused the request. |
 | `no_answer` | `null` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 15 seconds, or plus 45 seconds with a picture: the app checks pictures one at a time, a check may take up to 30 seconds, and the toast's own timeout only starts once it is shown. The 45 seconds cover one toast with a picture; a second one queued behind it only runs over if the app's check hangs (it normally takes milliseconds). |
 
