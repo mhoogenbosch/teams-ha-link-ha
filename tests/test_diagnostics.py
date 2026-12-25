@@ -49,7 +49,12 @@ async def test_pc_diagnostics_are_redacted(
     hass.states.async_set(
         f"binary_sensor.teamshalink_{DEVICE_ID}_in_meeting",
         "on",
-        {"friendly_name": f"Teams HA Link ({PC_NAME}) In meeting"},
+        # `device_name` stands in for the attribute of "Audio output" (app #4): a sound
+        # device's name can hold a person's name.
+        {
+            "friendly_name": f"Teams HA Link ({PC_NAME}) In meeting",
+            "device_name": "Headset of Anna",
+        },
     )
     await hass.async_block_till_done()
 
@@ -71,6 +76,8 @@ async def test_pc_diagnostics_are_redacted(
     meeting = states[f"binary_sensor.teamshalink_{DEVICE_ID_PLACEHOLDER}_in_meeting"]
     assert meeting["state"] == "on"
     assert meeting["attributes"]["friendly_name"] == REDACTED
+    assert meeting["attributes"]["device_name"] == REDACTED
+    assert "Anna" not in text
     assert any(e["platform"] == DOMAIN for e in diag["entities"])  # update entity
 
 

@@ -48,8 +48,25 @@ PRESENCE_OPTIONS: Final = (
     "unknown",
 )
 LOG_HEALTH_OPTIONS: Final = ("ok", "stale", "unknown_format", "not_found")
+# Where the sound of calls goes (app #4): the kind of the PC's default communications
+# playback device.
+AUDIO_OUTPUT_OPTIONS: Final = ("headset", "speakers", "other", "unknown")
+# The app cleans the device name and cuts it to 64 characters.
+MAX_DEVICE_NAME: Final = 64
+ATTR_DEVICE_NAME: Final = "device_name"
 
 _DIGITS_RE = re.compile(r"[0-9]{1,16}")
+# What the app's sanitizer never leaves in a device name (app `core/audiooutput.rs`):
+# control characters and invisible format characters (bidi, zero-width, BOM, tags), white
+# space other than a plain space (the app makes every run of white space, also a no-break
+# space or a line or paragraph separator, one plain space), and lone surrogates (a Rust
+# string cannot hold one; only a JSON escape such as "\ud800" can bring one in here).
+_UNSAFE_TEXT_RE = re.compile(
+    "[\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000e0000-\U000e007f"
+    "\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
+    "\ud800-\udfff]"
+)
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 KIND_ON_OFF: Final = "on_off"
@@ -126,6 +143,14 @@ APP_ENTITIES: Final[tuple[AppEntity, ...]] = (
     _count("meetings_total", _TI),
     _minutes("current_meeting_minutes", _MEASUREMENT),
     _minutes("minutes_since_last_meeting", _MEASUREMENT),
+    AppEntity(
+        "audio_output",
+        Platform.SENSOR,
+        KIND_ENUM,
+        device_class="enum",
+        options=AUDIO_OUTPUT_OPTIONS,
+        attributes=True,
+    ),
     AppEntity(
         "teams_log_health",
         Platform.SENSOR,
@@ -265,6 +290,36 @@ def parse_history(payload: bytes) -> dict[str, Any] | None:
     if any(day is None for day in clean):
         return None
     return {"history": clean}
+
+
+def parse_audio_attributes(payload: bytes) -> dict[str, Any] | None:
+    """Return `{"device_name": str | None}` from `audio_output/attributes`, or None.
+
+    The app sends `{"device_name": "<name>"}`, or `null` when the name is unknown or the
+    user did not turn sending it on (off by default). A name that is not a string, empty,
+    longer than MAX_DEVICE_NAME, padded, or holds control or invisible format characters,
+    white space other than single plain spaces, or lone surrogates becomes `None`: the
+    app's sanitizer never sends such a name. Other keys are ignored.
+    """
+    text = _text(payload, MAX_ATTRIBUTES_PAYLOAD)
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError, RecursionError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    name = data.get(ATTR_DEVICE_NAME)
+    if not (
+        isinstance(name, str)
+        and 0 < len(name) <= MAX_DEVICE_NAME
+        and name.strip() == name
+        and "  " not in name
+        and not _UNSAFE_TEXT_RE.search(name)
+    ):
+        name = None
+    return {ATTR_DEVICE_NAME: name}
 
 
 def _history_day(item: Any) -> dict[str, Any] | None:

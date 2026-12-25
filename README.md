@@ -52,12 +52,18 @@ side: [English](https://github.com/mhoogenbosch/teams-ha-link/blob/main/docs/man
   none of the PCs gives an answer. Unknown is not the same as "no".
 - **Diagnostics.** The *Download diagnostics* button gives the app's info message (its
   checked fields only), the latest release and the state of all the PC's entities. PC
-  names, device names, person names and device ids are removed, also inside entity ids
+  names, device names (also the sound device's `device_name`), person names and device ids
+  are removed, also inside entity ids
   (values of one or two characters are only removed from name fields, not from other text).
 - **Toast with a camera picture and buttons.** The action `teams_ha_link.send_toast`
   shows a toast with an optional camera snapshot and up to three buttons, and returns the
   clicked button (app 0.2.0 or newer); see
   [Toast with a camera picture and buttons](#toast-with-a-camera-picture-and-buttons).
+- **Audio output.** With an app that has it (app #4), the PC's sensor *Audio output*
+  says where the sound of calls goes: `headset`, `speakers`, `other` or `unknown`, and,
+  only when turned on in the app (off by default), the sound device's name as the
+  attribute `device_name`; see
+  [Audio output](#audio-output).
 - **Blueprints.** Two ready-made automation blueprints (do-not-disturb lamp, lower media
   volume during meetings) to import with one click; see [Blueprints](#blueprints).
 - **Brand images.** The integration ships its own icon and logo in
@@ -193,6 +199,77 @@ Lowers chosen media players during a meeting and raises them again afterwards, u
 [![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2Fmhoogenbosch%2Fteams-ha-link-ha%2Fmain%2Fblueprints%2Fautomation%2Fteams_ha_link%2Flower_media_volume_during_meetings.yaml)
 
 Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/blueprints/automation/teams_ha_link/lower_media_volume_during_meetings.yaml`
+
+## Audio output
+
+With an app that announces the entity `audio_output` (app PR #106), the PC gets the
+sensor **Audio output** (*Audio-uitvoer* in Dutch). It is the kind of the PC's default
+**communications** playback device in Windows (if you pick another speaker in Teams under
+Settings → Devices, the sensor can differ from what Teams plays on):
+
+| State | Meaning |
+|---|---|
+| `headset` | A headset, headphones or a handset: the sound stays at your ears |
+| `speakers` | Speakers, also a monitor or TV over HDMI or DisplayPort: the call is audible in the room. A headphone jack on such a monitor cannot be told apart and counts as `speakers` too |
+| `other` | Another kind, for example a line out or S/PDIF |
+| `unknown` | No such device, or Windows does not say |
+
+The attribute `device_name` holds the device's name as Windows shows it, for example
+"Headset (Jabra Evolve2 65)", only when the user turns on **Send the name of the sound
+device to Home Assistant** in the app; that is off by default, and then it is `null`. A state that a later app adds shows as unknown
+here until you update the integration. With an older app the sensor is not created; with an
+older integration the app's newer entity is skipped (and no migration is offered until you
+update).
+
+### Lower the speakers only when the call plays through the PC speakers
+
+With a headset on, the music in the room can stay; when the call comes out of the PC's
+speakers, it goes down. Change the entity ids and volumes to your own.
+
+```yaml
+alias: Office speakers down while the call plays through the PC speakers
+mode: restart
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.office_pc_in_meeting
+      - sensor.office_pc_audio_output
+    not_to: [unavailable, unknown]
+actions:
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.office_pc_in_meeting
+            state: "on"
+          - condition: state
+            entity_id: sensor.office_pc_audio_output
+            state: speakers
+        sequence:
+          - action: media_player.volume_set
+            target:
+              entity_id: media_player.office
+            data:
+              volume_level: 0.05
+      - conditions:
+          - condition: or
+            conditions:
+              - condition: state
+                entity_id: binary_sensor.office_pc_in_meeting
+                state: "off"
+              - condition: state
+                entity_id: sensor.office_pc_audio_output
+                state: headset
+        sequence:
+          - action: media_player.volume_set
+            target:
+              entity_id: media_player.office
+            data:
+              volume_level: 0.3
+```
+
+Unknown or unavailable changes nothing: the speakers stay as they are. There is no
+`not_from` on purpose: the change from `unknown` to `speakers` (for example right after the
+app starts) must still lower them.
 
 ## Toast with a camera picture and buttons
 
@@ -435,7 +512,9 @@ The ACL above already limits both topics to Home Assistant and the PC's own user
 ## Privacy
 
 The integration only listens to MQTT through Home Assistant's own MQTT integration. It
-holds no tokens and opens no connections to your PCs. The only outside call is the
+holds no tokens and opens no connections to your PCs. The app never sends sound; the
+sensor *Audio output* only carries the kind of the sound device and, only when turned on in
+the app (off by default), its name (at most 64 characters), which diagnostics remove. The only outside call is the
 public GitHub API for the latest release.
 
 ## Licence

@@ -23,6 +23,7 @@ from custom_components.teams_ha_link.const import (
 from custom_components.teams_ha_link.entities import (
     APP_ENTITIES,
     MAX_ATTRIBUTES_PAYLOAD,
+    parse_audio_attributes,
     parse_enum,
     parse_history,
     parse_number,
@@ -219,6 +220,90 @@ async def test_states_and_availability(
     _fire(hass, "availability", "offline")
     await hass.async_block_till_done()
     assert hass.states.get(in_meeting).state == STATE_UNAVAILABLE
+
+
+async def test_audio_output_and_its_device_name(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """App #4: the kind as an enum state, the device name as an attribute."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    # An app without the sensor gets none.
+    assert _entity_id(hass, "sensor", "audio_output") is None
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", "audio_output"])
+    )
+    await hass.async_block_till_done()
+    audio = _entity_id(hass, "sensor", "audio_output")
+    assert audio is not None
+    state = hass.states.get(audio)
+    assert state.attributes["options"] == ["headset", "speakers", "other", "unknown"]
+    assert state.attributes["device_class"] == "enum"
+
+    _fire(hass, "availability", "online")
+    _fire(hass, "audio_output/state", "speakers")
+    _fire(hass, "audio_output/attributes", '{"device_name": "Speakers (Realtek)"}')
+    await hass.async_block_till_done()
+    state = hass.states.get(audio)
+    assert state.state == "speakers"
+    assert state.attributes["device_name"] == "Speakers (Realtek)"
+
+    # The name is off in the app (the default): null.
+    _fire(hass, "audio_output/state", "headset")
+    _fire(hass, "audio_output/attributes", '{"device_name": null}')
+    await hass.async_block_till_done()
+    state = hass.states.get(audio)
+    assert state.state == "headset"
+    assert state.attributes["device_name"] is None
+
+    # A state a newer app might add, or an unreadable attributes payload: unknown/none.
+    _fire(hass, "audio_output/state", "bone_conduction")
+    _fire(hass, "audio_output/attributes", "not json")
+    await hass.async_block_till_done()
+    state = hass.states.get(audio)
+    assert state.state == STATE_UNKNOWN
+    assert "device_name" not in state.attributes
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        (
+            b'{"device_name": "Headset (Jabra Evolve2 65)"}',
+            "Headset (Jabra Evolve2 65)",
+        ),
+        (b'{"device_name": null, "future": 1}', None),
+        (b'{"device_name": 42}', None),
+        (b'{"device_name": ""}', None),
+        (b'{"device_name": " padded"}', None),
+        (b'{"device_name": "Ear\\u202ebuds"}', None),
+        (b'{"device_name": "line\\nbreak"}', None),
+        # Lone surrogates, which only a JSON escape can bring in (the app never sends one).
+        (b'{"device_name": "Head\\ud800set"}', None),
+        (b'{"device_name": "Head\\udfffset"}', None),
+        # White space the app makes one plain space: no-break, line and paragraph
+        # separators, two spaces.
+        (b'{"device_name": "Head\\u00a0set"}', None),
+        (b'{"device_name": "Head\\u2028set"}', None),
+        (b'{"device_name": "Head\\u2029set"}', None),
+        (b'{"device_name": "Head  set"}', None),
+        # A real surrogate pair (one character outside the BMP) is fine.
+        (b'{"device_name": "Headset \\ud83c\\udfa7"}', "Headset \U0001f3a7"),
+        (b'{"device_name": "' + b"x" * 65 + b'"}', None),
+        (b'{"device_name": "' + "é".encode() * 64 + b'"}', "é" * 64),
+    ],
+)
+def test_parse_audio_attributes(payload: bytes, expected: str | None) -> None:
+    assert parse_audio_attributes(payload) == {"device_name": expected}
+
+
+@pytest.mark.parametrize(
+    "payload", [b"", b"[]", b"null", b"{", b"x" * (MAX_ATTRIBUTES_PAYLOAD + 1)]
+)
+def test_parse_audio_attributes_refuses(payload: bytes) -> None:
+    assert parse_audio_attributes(payload) is None
 
 
 async def test_switch_and_notify_publish_commands(
@@ -440,8 +525,9 @@ async def test_empty_toast_is_refused(
 
 
 # The app's discovery table, copied literally from `app/src/core/discovery.rs` of
-# mhoogenbosch/teams-ha-link at commit faa07f6 (main, 21-12-2026): ENTITIES, the
-# helpers bs/minutes/count, enum_options and config_payload. Columns: platform, icon,
+# mhoogenbosch/teams-ha-link at commit faa07f6 (main, 21-12-2026), plus `audio_output`
+# from app PR #106 (#4): ENTITIES, the helpers bs/minutes/count, enum_options and
+# config_payload. Columns: platform, icon,
 # device_class, state_class, unit, entity_category, options (in order), json_attributes,
 # command topic suffix. Update it together with the app.
 _PRESENCE = [
@@ -457,6 +543,7 @@ _PRESENCE = [
     "unknown",
 ]
 _LOG_HEALTH = ["ok", "stale", "unknown_format", "not_found"]
+_AUDIO_OUTPUT = ["headset", "speakers", "other", "unknown"]
 _TI, _M = "total_increasing", "measurement"
 _DIAG = "diagnostic"
 _T, _C = "mdi:timer-outline", "mdi:counter"
@@ -628,6 +715,17 @@ APP_DISCOVERY = {
         None,
         None,
         False,
+        None,
+    ),
+    "audio_output": (
+        "sensor",
+        "mdi:headset",
+        "enum",
+        None,
+        None,
+        None,
+        _AUDIO_OUTPUT,
+        True,
         None,
     ),
     "teams_log_health": (

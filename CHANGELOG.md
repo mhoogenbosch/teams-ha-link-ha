@@ -6,6 +6,27 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ### New
 
+- **Audio output** (app #4). With an app that lists the entity `audio_output` (app PR
+  #106), the PC gets the sensor *Audio output*: `headset`, `speakers`, `other` or
+  `unknown`, the kind of the PC's default communications playback device (a monitor over
+  HDMI or DisplayPort counts as `speakers`), with the device's name as the attribute
+  `device_name` only when turned on in the app (off by default, then `null`). A name the
+  app would never send (control, format or unusual white-space characters, lone
+  surrogates) becomes `null`. Only created for an app that has it. Diagnostics remove
+  `device_name`. README: new section
+  "Audio output" with an automation that lowers the speakers only when the call plays
+  through the PC speakers.
+  *NL: **Audio-uitvoer** (app #4). Met een app die de entiteit `audio_output` meldt
+  (app-PR #106) krijgt de pc de sensor *Audio-uitvoer*: `headset`, `speakers`, `other`
+  (ander apparaat) of `unknown`, het soort van het standaard communicatie-afspeelapparaat
+  van de pc (een beeldscherm via HDMI of DisplayPort telt als `speakers`), met de naam van
+  het apparaat als attribuut `device_name` alleen als dat in de app aan staat (standaard
+  uit, dan `null`). Een naam die de app nooit stuurt (stuur-, opmaak- of afwijkende
+  witruimtetekens, losse surrogaten) wordt `null`. Alleen aangemaakt voor een app die hem
+  heeft. De diagnose haalt
+  `device_name` weg. README: nieuwe sectie "Audio output" met een automatisering die de
+  speakers alleen zachter zet als het gesprek uit de pc-speakers komt.*
+
 - **Install from Home Assistant** (app #94). With an app whose installed copy announces
   `update_install`, the update entity of the PC gets **Install**. It asks the app to look
   for the update now; the app never installs because of it: with "Install automatically"
