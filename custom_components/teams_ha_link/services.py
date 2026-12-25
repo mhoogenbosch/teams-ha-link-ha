@@ -1,10 +1,11 @@
-"""Actions of the integration: `teams_ha_link.send_toast` (#12).
+"""Actions of the integration: `teams_ha_link.send_toast` (#12) and `show_popup` (#101).
 
 The target is one PC, picked as its device (this integration's device of the PC, the
 same one that carries the device triggers). A device and not a config entry: a PC is a
 device to the user, and the person entries of this integration would also show up in a
 config entry picker. One PC and not a `target`: the action answers with the one button
-that was clicked, which has no meaning for an area or several PCs.
+that was clicked (or why the popup ended), which has no meaning for an area or several
+PCs.
 """
 
 from __future__ import annotations
@@ -30,6 +31,18 @@ from homeassistant.util import slugify
 
 from .const import CONF_DEVICE_ID, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_PERSON
 from .helpers import app_device_id_for_ha_device
+from .popup import (
+    CAP_POPUP_IMAGE,
+    DEFAULT_TIMEOUT as POPUP_DEFAULT_TIMEOUT,
+    DEFAULT_WIDTH,
+    IMAGE_BUDGET as POPUP_IMAGE_BUDGET,
+    MAX_TIMEOUT as POPUP_MAX_TIMEOUT,
+    MAX_WIDTH,
+    MIN_TIMEOUT as POPUP_MIN_TIMEOUT,
+    MIN_WIDTH,
+    Popups,
+    image_max_side,
+)
 from .toast import (
     BUTTON_ID_RE,
     CAP_TOAST_RICH,
@@ -46,12 +59,14 @@ from .toast import (
 _LOGGER = logging.getLogger(__name__)
 
 SERVICE_SEND_TOAST: Final = "send_toast"
+SERVICE_SHOW_POPUP: Final = "show_popup"
 ATTR_DEVICE_ID: Final = "device_id"
 ATTR_MESSAGE: Final = "message"
 ATTR_TITLE: Final = "title"
 ATTR_CAMERA: Final = "camera"
 ATTR_BUTTONS: Final = "buttons"
 ATTR_TIMEOUT: Final = "timeout"
+ATTR_WIDTH: Final = "width"
 
 
 def _button(value: Any) -> dict[str, str]:
@@ -117,6 +132,22 @@ SEND_TOAST_SCHEMA: Final = vol.Schema(
 )
 
 
+SHOW_POPUP_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Optional(ATTR_TITLE): cv.string,
+        # Required: a popup without a picture has no use (a toast does that).
+        vol.Required(ATTR_CAMERA): cv.entity_domain("camera"),
+        vol.Optional(ATTR_TIMEOUT, default=POPUP_DEFAULT_TIMEOUT): vol.All(
+            vol.Coerce(int), vol.Range(min=POPUP_MIN_TIMEOUT, max=POPUP_MAX_TIMEOUT)
+        ),
+        vol.Optional(ATTR_WIDTH, default=DEFAULT_WIDTH): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_WIDTH, max=MAX_WIDTH)
+        ),
+    }
+)
+
+
 def toast_buttons(raw: list[dict[str, str]]) -> list[ToastButton]:
     """Return the buttons with an id each: the given one, else made from the title.
 
@@ -160,12 +191,53 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=SEND_TOAST_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SHOW_POPUP,
+        _async_show_popup,
+        schema=SHOW_POPUP_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 def _toasts_for_device(
     hass: HomeAssistant, ha_device_id: str, *, before: RichToasts | None = None
 ) -> tuple[str, RichToasts]:
-    """Return the PC's title and its rich toasts, or raise a translated error.
+    """Return the PC's title and its rich toasts, or raise a translated error."""
+    return _listener_for_device(
+        hass,
+        ha_device_id,
+        attr="toasts",
+        capability=CAP_TOAST_RICH,
+        unsupported_key="toast_rich_unsupported",
+        before=before,
+    )
+
+
+def _popups_for_device(
+    hass: HomeAssistant, ha_device_id: str, *, before: Popups | None = None
+) -> tuple[str, Popups]:
+    """Return the PC's title and its camera popups, or raise a translated error."""
+    return _listener_for_device(
+        hass,
+        ha_device_id,
+        attr="popups",
+        capability=CAP_POPUP_IMAGE,
+        unsupported_key="popup_image_unsupported",
+        before=before,
+    )
+
+
+def _listener_for_device[T: (RichToasts, Popups)](
+    hass: HomeAssistant,
+    ha_device_id: str,
+    *,
+    attr: str,
+    capability: str,
+    unsupported_key: str,
+    before: T | None,
+) -> tuple[str, T]:
+    """Return the PC's title and its listener `attr`, or raise a translated error.
 
     `before`: the listener found before the snapshot. If the entry was reloaded meanwhile,
     the new one may not have the app's info yet; that is no proof of an old app.
@@ -182,30 +254,32 @@ def _toasts_for_device(
         ):
             continue
         data = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
-        if data is None or data.toasts is None:
+        listener: T | None = getattr(data, attr) if data is not None else None
+        if data is None or listener is None:
             break
-        if data.info is None and before is not None and data.toasts is not before:
+        if data.info is None and before is not None and listener is not before:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="pc_reloaded",
                 translation_placeholders={"pc": entry.title},
             )
-        if data.info is None or CAP_TOAST_RICH not in data.info.features:
-            # No info yet (app never seen since the start, or cleared), or an app older
-            # than 0.2.0: it would ignore the topic, and the action would only time out.
+        if data.info is None or capability not in data.info.features:
+            # No info yet (app never seen since the start, or cleared), or an app without
+            # the capability: it would ignore the topic, and the action would only time
+            # out.
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
-                translation_key="toast_rich_unsupported",
+                translation_key=unsupported_key,
                 translation_placeholders={"pc": entry.title},
             )
-        if data.toasts.online is False:
+        if listener.online is False:
             # A state of the PC, not a mistake in the call.
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="pc_offline",
                 translation_placeholders={"pc": entry.title},
             )
-        return entry.title, data.toasts
+        return entry.title, listener
     # A state of the entry, not a mistake in the call; the same type as the refusal of a
     # stopped listener in RichToasts.async_send.
     raise HomeAssistantError(translation_domain=DOMAIN, translation_key="pc_not_loaded")
@@ -268,5 +342,49 @@ async def _async_send_toast(call: ServiceCall) -> ServiceResponse:
         # The answer still arrives as the event teams_ha_link_toast_result.
         return None
     # Shielded: a stopped script does not end the toast; its answer still fires the event.
+    result = await asyncio.shield(future)
+    return result.as_dict()
+
+
+async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
+    """Show a camera popup; with response data, wait for its one answer."""
+    hass = call.hass
+    camera: str = call.data[ATTR_CAMERA]
+    width: int = call.data[ATTR_WIDTH]
+    title, popups = _popups_for_device(hass, call.data[ATTR_DEVICE_ID])
+    if not mqtt.is_connected(hass):
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="mqtt_not_connected"
+        )
+    if hass.states.get(camera) is None and er.async_get(hass).async_get(camera) is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="camera_not_found",
+            translation_placeholders={"camera": camera},
+        )
+    try:
+        image = await async_camera_snapshot(
+            hass, camera, max_side=image_max_side(width), budget=POPUP_IMAGE_BUDGET
+        )
+    except HomeAssistantError as err:
+        # Unlike a toast, a popup without its picture has nothing to show.
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="popup_no_image",
+            translation_placeholders={"camera": camera, "pc": title},
+        ) from err
+    # The entry may have been unloaded or reloaded during the snapshot: look the PC up
+    # again, so the popup goes through the listener that is loaded now.
+    title, popups = _popups_for_device(hass, call.data[ATTR_DEVICE_ID], before=popups)
+
+    future = await popups.async_send(
+        call.data.get(ATTR_TITLE), image, call.data[ATTR_TIMEOUT], width
+    )
+    # The picture is in the published payload now; do not keep it while waiting.
+    del image
+    if not call.return_response:
+        # The answer still arrives as the event teams_ha_link_popup_result.
+        return None
+    # Shielded: a stopped script does not end the popup; its answer still fires the event.
     result = await asyncio.shield(future)
     return result.as_dict()

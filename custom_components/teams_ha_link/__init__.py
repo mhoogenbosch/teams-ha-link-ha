@@ -58,6 +58,7 @@ from .migration import (
     record_step,
 )
 from .models import AppInfo, parse_info
+from .popup import Popups
 from .seen import async_remember_info
 from .services import async_setup_services
 from .toast import RichToasts
@@ -86,6 +87,8 @@ class PcData:
     migration: PcMigration | None = None
     # Rich toasts and their answers (#12); None only outside a loaded entry.
     toasts: RichToasts | None = None
+    # Camera popups and their answers (#101); None only outside a loaded entry.
+    popups: Popups | None = None
     # Install requests to the app and their answers (#94); None only outside a loaded
     # entry.
     installs: InstallRequests | None = None
@@ -267,13 +270,16 @@ def _async_follow_mqtt_device(
 async def _async_setup_toasts(
     hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData, ha_device_id: str
 ) -> None:
-    """Listen to the answers of rich toasts (#12), matched per toast id.
+    """Listen to the answers of rich toasts (#12) and camera popups (#101), per id.
 
-    Unloading the entry ends every waiting toast with `no_answer`.
+    Unloading the entry ends every waiting toast and popup with `no_answer`.
     """
     toasts = RichToasts(hass, data.device_id, ha_device_id)
     entry.async_on_unload(await toasts.async_subscribe())
     data.toasts = toasts
+    popups = Popups(hass, data.device_id, ha_device_id)
+    entry.async_on_unload(await popups.async_subscribe())
+    data.popups = popups
 
 
 async def _async_migration_store(

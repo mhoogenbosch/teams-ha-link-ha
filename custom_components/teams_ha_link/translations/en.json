@@ -396,6 +396,18 @@
     },
     "update_install_other": {
       "message": "{pc} answered the install request with {status}."
+    },
+    "popup_image_unsupported": {
+      "message": "{pc} cannot show a camera popup: its app is older than the first version with this feature, or Home Assistant has not heard from it since it started."
+    },
+    "popup_no_image": {
+      "message": "No usable picture from {camera}, so no popup was sent to {pc}."
+    },
+    "popup_too_large": {
+      "message": "The popup is too large for the app."
+    },
+    "too_many_popups": {
+      "message": "Already {max} popups are waiting for an answer on this PC."
     }
   },
   "device": {
@@ -434,6 +446,32 @@
         "timeout": {
           "name": "Timeout",
           "description": "Seconds the toast waits for a click (5-300). The action waits 15 seconds longer for the answer (45 with a picture); without one the reason is no_answer."
+        }
+      }
+    },
+    "show_popup": {
+      "name": "Show camera popup",
+      "description": "Shows a window with a large camera picture in the bottom-right corner of one PC, for example when the doorbell rings. It never takes the focus and closes after its timeout or with a click. With response data it waits for the answer: why the popup ended or was not shown. The app does not show it while the screen is shared in Teams, while the PC is locked, during a Focus session or a full-screen app, and, if set in the app, during a call. Needs an app with the camera popup.",
+      "fields": {
+        "device_id": {
+          "name": "PC",
+          "description": "The PC that shows the popup."
+        },
+        "title": {
+          "name": "Title",
+          "description": "A line of text above the picture."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera whose current picture is shown. Home Assistant takes the snapshot and sends the picture itself, never a link. Without a picture from the camera the action stops with an error."
+        },
+        "timeout": {
+          "name": "Timeout",
+          "description": "Seconds the popup stays on the screen (5-120). The action waits 20 seconds longer for the answer; without one the reason is no_answer."
+        },
+        "width": {
+          "name": "Width",
+          "description": "Width of the picture in pixels at 100 % display scale (240-1600); the height follows from the picture. At 150 % scale 640 becomes 960 screen pixels. The popup always stays within 90 % of the main screen's work area, and a small picture is enlarged at most twice."
         }
       }
     }

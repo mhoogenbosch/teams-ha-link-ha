@@ -1216,7 +1216,7 @@ async def test_pictures_are_shrunk_one_at_a_time(
     running = 0
     most = 0
 
-    def slow_shrink(raw: bytes) -> bytes:
+    def slow_shrink(raw: bytes, **_sizes: int) -> bytes:
         nonlocal running, most
         with lock:
             running += 1

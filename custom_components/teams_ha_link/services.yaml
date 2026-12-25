@@ -45,3 +45,39 @@ send_toast:
           max: 300
           unit_of_measurement: s
           mode: box
+show_popup:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          filter:
+            integration: teams_ha_link
+    title:
+      example: "Front door"
+      selector:
+        text:
+    camera:
+      required: true
+      selector:
+        entity:
+          filter:
+            domain: camera
+    timeout:
+      default: 15
+      selector:
+        number:
+          min: 5
+          max: 120
+          unit_of_measurement: s
+          mode: box
+    width:
+      default: 640
+      example: 800
+      selector:
+        number:
+          min: 240
+          max: 1600
+          step: 10
+          unit_of_measurement: px
+          mode: box

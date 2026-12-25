@@ -96,6 +96,9 @@
   "services": {
     "send_toast": {
       "service": "mdi:message-image"
+    },
+    "show_popup": {
+      "service": "mdi:image-frame"
     }
   }
 }
