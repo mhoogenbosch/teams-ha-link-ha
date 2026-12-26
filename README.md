@@ -158,7 +158,11 @@ MQTT device plus a companion device.
 ## Requirements
 
 - Home Assistant 2026.10 or newer, with the MQTT integration set up.
-- Teams HA Link 0.1 or newer on each PC, connected to the same MQTT broker.
+- Teams HA Link 0.1 or newer on each PC, connected to the same MQTT broker. The newest
+  features need app 0.3.0 or newer: the sensors [Audio output](#audio-output),
+  [Idle minutes](#idle-minutes) and [Screen sharing](#screen-sharing), the
+  [Camera popup](#camera-popup) and [Install from Home Assistant](#install-from-home-assistant).
+  With an older app they are simply not there (the popup action stops with a clear error).
 
 ## Installation (HACS custom repository)
 
@@ -213,7 +217,7 @@ Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/b
 
 ## Audio output
 
-With an app that announces the entity `audio_output` (app PR #106), the PC gets the
+With an app that announces the entity `audio_output` (app 0.3.0 or newer, PR #106), the PC gets the
 sensor **Audio output** (*Audio-uitvoer* in Dutch). It is the kind of the PC's default
 **communications** playback device in Windows (if you pick another speaker in Teams under
 Settings → Devices, the sensor can differ from what Teams plays on):
@@ -284,7 +288,7 @@ app starts) must still lower them.
 
 ## Idle minutes
 
-With an app that announces the entity `idle_minutes` (app PR #108), the PC gets the
+With an app that announces the entity `idle_minutes` (app 0.3.0 or newer, PR #108), the PC gets the
 sensor **Idle minutes** (*Inactieve minuten* in Dutch): the whole minutes since the last
 keyboard, mouse, touch or pen input in the Windows session, rounded down (unit `min`, device class
 duration, state class measurement). The app asks Windows only *when* the last input was
@@ -343,7 +347,7 @@ the app starts) must still turn the lamp off. Unknown or unavailable does not ma
 
 ## Screen sharing
 
-With an app that announces the entity `screen_sharing` (app PR #109), the PC gets the
+With an app that announces the entity `screen_sharing` (app 0.3.0 or newer, PR #109), the PC gets the
 binary sensor **Screen sharing** (*Scherm delen* in Dutch, icon `mdi:monitor-share`, no
 device class): on while you share your screen, a window or PowerPoint in a Teams call.
 The app sees that from Teams' own **Stop sharing** button (read with UI Automation, like
@@ -510,7 +514,7 @@ with a large camera picture in the bottom-right corner of one PC's main screen, 
 the taskbar: larger than a toast, for example when the doorbell rings. The window never
 takes the focus (what you are typing keeps going), has no buttons, and closes after its
 timeout or when you click it. One popup at a time: a new one takes the place of the
-current one. It needs an app that announces `popup_image` (app PR
+current one. It needs an app that announces `popup_image` (app 0.3.0 or newer, PR
 [#110](https://github.com/mhoogenbosch/teams-ha-link/pull/110)); with an older app, or
 one that is offline, the action stops with a clear error instead of sending.
 
@@ -608,8 +612,8 @@ The event `teams_ha_link_popup_result` works too, in another automation.
 
 ## Install from Home Assistant
 
-With an app whose installed copy announces `update_install`, the update entity of the PC
-gets an **Install** button (and `update.install` works on it). It asks the app to look for
+With an app whose installed copy announces `update_install` (app 0.3.0 or newer), the
+update entity of the PC gets an **Install** button (and `update.install` works on it). It asks the app to look for
 the update now. **It never installs by itself:** what happens is decided on the PC, by the
 app's **Updates** setting, which Home Assistant cannot change:
 
