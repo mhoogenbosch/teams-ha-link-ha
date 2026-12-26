@@ -7,13 +7,13 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 For app 0.3.0: three new sensors (Audio output, Idle minutes, Screen sharing), the camera
 popup `teams_ha_link.show_popup`, and **Install** on the update entity. Each needs app
 0.3.0 or newer; with an older app the sensors are not created, the action stops with a
-clear error and the update entity stays read-only. Release this version before or together
-with app 0.3.0.
+clear error and the update entity stays read-only. Works with older apps too; the new
+features appear once the PC runs app 0.3.0.
 *NL: Voor app 0.3.0: drie nieuwe sensoren (Audio-uitvoer, Inactieve minuten, Scherm delen),
 de camerapopup `teams_ha_link.show_popup`, en **Installeren** bij de update-entiteit. Elk
 vraagt app 0.3.0 of nieuwer; met een oudere app worden de sensoren niet aangemaakt, stopt de
-actie met een duidelijke fout en blijft de update-entiteit alleen-lezen. Breng deze versie
-uit vóór of samen met app 0.3.0.*
+actie met een duidelijke fout en blijft de update-entiteit alleen-lezen. Werkt ook met
+oudere apps; de nieuwe functies verschijnen zodra de pc app 0.3.0 draait.*
 
 ### New
 
