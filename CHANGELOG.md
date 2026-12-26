@@ -2,7 +2,7 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## v0.4.0 - 2026-12-28
+## v0.4.0 - 2026-12-26
 
 For app 0.3.0: three new sensors (Audio output, Idle minutes, Screen sharing), the camera
 popup `teams_ha_link.show_popup`, and **Install** on the update entity. Each needs app
