@@ -2,7 +2,18 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.4.0 - 2026-12-28
+
+For app 0.3.0: three new sensors (Audio output, Idle minutes, Screen sharing), the camera
+popup `teams_ha_link.show_popup`, and **Install** on the update entity. Each needs app
+0.3.0 or newer; with an older app the sensors are not created, the action stops with a
+clear error and the update entity stays read-only. Release this version before or together
+with app 0.3.0.
+*NL: Voor app 0.3.0: drie nieuwe sensoren (Audio-uitvoer, Inactieve minuten, Scherm delen),
+de camerapopup `teams_ha_link.show_popup`, en **Installeren** bij de update-entiteit. Elk
+vraagt app 0.3.0 of nieuwer; met een oudere app worden de sensoren niet aangemaakt, stopt de
+actie met een duidelijke fout en blijft de update-entiteit alleen-lezen. Breng deze versie
+uit vóór of samen met app 0.3.0.*
 
 ### New
 
@@ -98,7 +109,7 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   no link, file or version. The attribute `install_result` shows the app's last answer;
   answers other than `waiting` and `asked`, an offline PC and no answer are clear errors
   of the action. Without the capability (an older app, or a copy that is not installed)
-  the entity stays read-only. Needs the app version after 0.2.2 (app PR #103). README:
+  the entity stays read-only. Needs app 0.3.0 or newer (app PR #103). README:
   new section "Install from Home Assistant" and a paragraph in "Broker security".
   *NL: **Installeren vanuit Home Assistant** (app #94). Met een app waarvan de
   geïnstalleerde kopie `update_install` meldt, krijgt de update-entiteit van de pc
@@ -109,7 +120,7 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   attribuut `install_result` toont het laatste antwoord van de app; andere antwoorden dan
   `waiting` en `asked`, een offline pc en geen antwoord zijn duidelijke fouten van de
   actie. Zonder de capability (een oudere app, of een kopie die niet geïnstalleerd is)
-  blijft de entiteit alleen-lezen. Vraagt de app-versie na 0.2.2 (app-PR #103). README:
+  blijft de entiteit alleen-lezen. Vraagt app 0.3.0 of nieuwer (app-PR #103). README:
   nieuwe sectie "Install from Home Assistant" en een alinea in "Broker security".*
 
 ### Changed
