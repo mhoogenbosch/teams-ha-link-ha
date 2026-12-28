@@ -98,6 +98,8 @@ Home Assistant raises a repair when:
   is missing or invalid): update the integration. A PC you already added keeps working with what protocol 1 offers; a new PC
   cannot be added until then. All app versions so far use protocol 1.
   The app's plain MQTT entities keep working whatever the protocol;
+- the app reports that it does not recognise the format of the Teams log any more, usually
+  after a Teams update; it clears itself once the app can read the log again;
 - a PC's entities can move to this integration, or that move waits (see
   [One device per PC](docs/one-device-per-pc.md));
 - MQTT discovery was turned back on in the app after that move, or the app does not let

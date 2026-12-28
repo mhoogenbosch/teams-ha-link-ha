@@ -48,6 +48,7 @@ SCAN_SECONDS: Final = 2.0
 # Latest release of the app, from the public GitHub API (unauthenticated).
 APP_REPO: Final = "mhoogenbosch/teams-ha-link"
 RELEASES_URL: Final = f"https://api.github.com/repos/{APP_REPO}/releases?per_page=100"
+APP_ISSUES_URL: Final = f"https://github.com/{APP_REPO}/issues"
 RELEASES_PAGE_URL: Final = f"https://github.com/{APP_REPO}/releases"
 RELEASE_POLL_INTERVAL: Final = timedelta(hours=6)
 
@@ -68,11 +69,14 @@ ISSUE_MIGRATION_WAITING: Final = "migration_waiting"
 # On since the migration itself exists (#23 part C). Was off in part B: turning the app's
 # discovery off without the migration would have left the PC without entities.
 MIGRATION_OFFERED: Final = True
+# The app can no longer read the Teams log, usually after a Teams update (#14).
+ISSUE_LOG_FORMAT: Final = "teams_log_unknown_format"
 # Seconds without real info after a clear before the "PC removed" repair appears. A
 # change of only the discovery prefix in the app clears and then republishes the info.
 PC_REMOVED_DELAY: Final = 45
 
 # Keys of the app's MQTT Discovery entities used by triggers, conditions and the aggregate.
+KEY_LOG_HEALTH: Final = "teams_log_health"
 KEY_IN_MEETING: Final = "in_meeting"
 KEY_VIDEO_ON: Final = "video_on"
 KEY_TEAMS_MIC_MUTED: Final = "teams_mic_muted"

@@ -307,6 +307,10 @@
     "migration_waiting": {
       "title": "Verhuizen van de entiteiten van {title} wacht op MQTT",
       "description": "De app op `{title}` heeft MQTT-discovery uit, maar MQTT heeft nog entiteiten van deze pc geladen, dus het verhuizen naar deze integratie wacht. Niets wat MQTT nog gebruikt wordt verwijderd, en de pc blijft werken via deze MQTT-entiteiten.\n\nNog geladen:\n{entities}\n\nMeestal is een bewaarde (retained) discovery-config van de app niet gewist op de broker (bijvoorbeeld omdat de broker-gebruiker van de pc niet naar de discovery-topics mag schrijven), of publiceert een tweede app met hetzelfde apparaat-id. Zo kom je eruit, kies er één:\n- Zet in het venster van de app **Entiteiten aanmaken met MQTT-discovery** aan, wacht een paar seconden en zet het weer uit: de app wist dan zijn discovery-configs nog een keer.\n- Of wis de achtergebleven bewaarde discovery-configs zelf op de broker, bijvoorbeeld met MQTT Explorer: de topics `homeassistant/+/teamshalink_{device_id}/+/config` (met een ander discovery-voorvoegsel in de app dat voorvoegsel in plaats van `homeassistant`).\n\nDaarna gaat de migratie vanzelf verder, uiterlijk binnen een uur, en verdwijnt deze melding."
+    },
+    "teams_log_unknown_format": {
+      "title": "Teams HA Link op {title} kan het Teams-log niet meer lezen",
+      "description": "De app op `{title}` herkent het formaat van het Teams-log niet meer, waarschijnlijk na een update van Teams. Sensoren die van dat log afhangen, zoals je aanwezigheid, kunnen onjuist of onbekend zijn.\n\nInstalleer eerst de nieuwste versie van de app. Helpt dat niet, meld het dan op de issuepagina van de app. Voeg geen regels uit het Teams-log toe: die kunnen bedrijfsgegevens bevatten.\n\nDeze melding verdwijnt vanzelf zodra de app het log weer kan lezen."
     }
   },
   "device_automation": {

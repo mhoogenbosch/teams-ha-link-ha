@@ -31,10 +31,11 @@ from .const import (
     CONF_OWNS_ENTITIES,
     DOMAIN,
     ENTRY_TYPE_PERSON,
+    KEY_LOG_HEALTH,
     MANUFACTURER,
     TOPIC_BASE,
 )
-from .entities import APP_PLATFORMS, unknown_features
+from .entities import APP_PLATFORMS, LOG_HEALTH_OPTIONS, parse_enum, unknown_features
 from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
 from .history import StatisticsImport
@@ -47,6 +48,7 @@ from .issues import (
     async_delete_pc_removed_issue,
     async_delete_settings_issues,
     async_update_issues,
+    async_update_log_format_issue,
     async_update_settings_issues,
     info_shows_pc_is_back,
 )
@@ -286,6 +288,27 @@ async def _async_setup_topics(
     # Meeting minutes and meetings per hour in long-term statistics (#11).
     entry.async_on_unload(
         await StatisticsImport(hass, entry, data.device_id).async_subscribe()
+    )
+
+    @callback
+    def log_health_received(msg: mqtt.ReceiveMessage) -> None:
+        async_update_log_format_issue(
+            hass,
+            data.device_id,
+            entry.title,
+            parse_enum(bytes(msg.payload), LOG_HEALTH_OPTIONS),
+        )
+
+    # The same topic for the app's own MQTT entity and for ours, so the repair does not
+    # depend on who owns the entities or on whether the sensor is enabled.
+    entry.async_on_unload(
+        await mqtt.async_subscribe(
+            hass,
+            f"{TOPIC_BASE}/{data.device_id}/{KEY_LOG_HEALTH}/state",
+            log_health_received,
+            qos=1,
+            encoding=None,
+        )
     )
 
 
