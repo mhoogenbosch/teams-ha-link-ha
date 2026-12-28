@@ -1,8 +1,6 @@
-# The current Home Assistant release with its own test package (on PyPI since 2026.11;
-# it replaces pytest-homeassistant-custom-component, see requirements_test.txt). Never
-# install both. The `bluetooth` extra pins habluetooth to the version whose
+# The current Home Assistant release with its own test package. The oldest supported one
+# is pinned in .github/workflows/ci.yml. The `bluetooth` extra pins habluetooth to the version whose
 # `recover_adapter` the test harness patches.
 # Run the tests locally as CI does: `python -m pytest -p pytest_homeassistant` (see the
-# comment in .github/workflows/ci.yml, #38). It cannot go into pyproject's addopts: the
-# minimum job (requirements_test.txt) has no such plugin.
+# comment in .github/workflows/ci.yml, #38).
 pytest-homeassistant[bluetooth]==2026.12.3

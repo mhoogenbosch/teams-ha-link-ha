@@ -4,6 +4,10 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ## Unreleased
 
+- **Home Assistant 2026.12 is now the minimum** (was 2026.10). HACS does not offer this
+  version on an older Home Assistant.
+  *NL: **Home Assistant 2026.12 is nu het minimum** (was 2026.10). HACS biedt deze versie
+  niet aan op een oudere Home Assistant.*
 - **Documentation: a shorter README.** The details moved to pages of their own in `docs/`;
   setting names follow the new window of app 0.4.0. Corrected: the features of v0.4.0 below
   need app **0.3.2** or newer (app 0.3.0 and 0.3.1 were never released).

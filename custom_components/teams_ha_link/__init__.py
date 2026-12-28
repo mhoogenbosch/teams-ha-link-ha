@@ -127,17 +127,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-# Setup and unload return a boolean, not None (#22 N5). Home Assistant 2026.12 wants None
-# from core integrations but still accepts a boolean from custom ones without a warning;
-# 2026.10, the oldest supported version, fails a setup that returns None and asserts a
-# boolean from unload. Switch once the minimum is 2026.12 or later.
-async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) -> None:
     """Set up a PC or a person aggregate."""
     async_delete_orphaned_pc_removed_issues(hass)
     if is_person_entry(entry):
         entry.runtime_data = None
         await hass.config_entries.async_forward_entry_setups(entry, PERSON_PLATFORMS)
-        return True
+        return
 
     if not await mqtt.async_wait_for_mqtt_client(hass):
         raise ConfigEntryNotReady(
@@ -233,7 +229,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, data.platforms)
-    return True
 
 
 @callback
@@ -396,15 +391,16 @@ def _is_device_created_or_updated(
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: TeamsHaLinkConfigEntry
-) -> bool:
+) -> None:
     """Unload a config entry."""
     if is_person_entry(entry):
-        return await hass.config_entries.async_unload_platforms(entry, PERSON_PLATFORMS)
+        await hass.config_entries.async_unload_platforms_or_raise(
+            entry, PERSON_PLATFORMS
+        )
+        return
     platforms = entry.runtime_data.platforms if entry.runtime_data else PC_PLATFORMS
-    unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
-    if unloaded:
-        async_delete_issues(hass, entry.data[CONF_DEVICE_ID])
-    return unloaded
+    await hass.config_entries.async_unload_platforms_or_raise(entry, platforms)
+    async_delete_issues(hass, entry.data[CONF_DEVICE_ID])
 
 
 async def async_remove_entry(
