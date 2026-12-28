@@ -23,6 +23,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   *NL: **Nieuw: een reparatiemelding als de app het Teams-log niet meer kan lezen (#14)**,
   meestal na een update van Teams. Hij verdwijnt vanzelf zodra het log weer leesbaar is.
   Vraagt app 0.1.3 of nieuwer.*
+- **New: ask Assist who is in a meeting (#15).** "Is Martijn in a meeting?", "Is anyone in a
+  call?", with the time the meeting has been going on. AI agents get it as a tool; for the
+  local agent, copy a file with sentences. See [Assist](docs/assist.md).
+  *NL: **Nieuw: vraag Assist wie er in een meeting zit (#15).** "Zit Martijn in een
+  meeting?", "Zit er iemand in een gesprek?", met hoelang de meeting al duurt. AI-assistenten
+  krijgen het als hulpmiddel; voor de lokale assistent kopieer je een bestand met zinnen.*
 - **Home Assistant 2026.12 is now the minimum** (was 2026.10). HACS does not offer this
   version on an older Home Assistant.
   *NL: **Home Assistant 2026.12 is nu het minimum** (was 2026.10). HACS biedt deze versie

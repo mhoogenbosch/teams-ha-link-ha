@@ -41,6 +41,10 @@ jobs:
           cache: pip
           cache-dependency-path: .github/workflows/ci.yml
       - run: pip install "pytest-homeassistant[bluetooth]==2026.12.0"
+      # Home Assistant's own voice agent, for tests/test_assist.py.
+      - run: |
+          python .github/conversation_requirements.py > "$RUNNER_TEMP/conversation.txt"
+          pip install -r "$RUNNER_TEMP/conversation.txt"
       # `-p pytest_homeassistant`: see the job below.
       - run: python -m pytest -q -p pytest_homeassistant
 
@@ -59,6 +63,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements_test_current.txt
       - run: pip install -r requirements_test_current.txt
+      # Home Assistant's own voice agent, for tests/test_assist.py.
+      - run: |
+          python .github/conversation_requirements.py > "$RUNNER_TEMP/conversation.txt"
+          pip install -r "$RUNNER_TEMP/conversation.txt"
       # `-p pytest_homeassistant` loads Home Assistant's test plugin before the other
       # entry-point plugins (#38). Its import runs `httpx2.alias_httpx()`, which refuses once
       # `httpx` is imported, and the `respx` plugin imports `httpx`. pytest loads entry-point

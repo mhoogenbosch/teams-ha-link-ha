@@ -23,6 +23,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
+from .assist import async_setup_intents
 from .const import (
     APP_MODEL,
     COMPANION_MODEL,
@@ -53,6 +54,7 @@ from .issues import (
     info_shows_pc_is_back,
 )
 from .managed import ManagedSettings, async_ask_discovery_on
+from .meeting import CurrentMeeting
 from .migration import (
     STEP_MOVED,
     MigrationStore,
@@ -95,6 +97,8 @@ class PcData:
     # Install requests to the app and their answers (#94); None only outside a loaded
     # entry.
     installs: InstallRequests | None = None
+    # Since when the PC is in its meeting (#15); None only outside a loaded entry.
+    meeting: CurrentMeeting | None = None
     _listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @callback
@@ -125,8 +129,9 @@ def is_person_entry(entry: ConfigEntry) -> bool:
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions, once for all entries."""
+    """Register the actions and the Assist intent, once for all entries."""
     async_setup_services(hass)
+    async_setup_intents(hass)
     return True
 
 
@@ -285,6 +290,9 @@ async def _async_setup_topics(
     hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData
 ) -> None:
     """Listen to the app's topics that feed something else than an entity."""
+    # Since when the PC is in its meeting, for Assist (#15).
+    meeting = data.meeting = CurrentMeeting(hass, data.device_id)
+    entry.async_on_unload(await meeting.async_subscribe())
     # Meeting minutes and meetings per hour in long-term statistics (#11).
     entry.async_on_unload(
         await StatisticsImport(hass, entry, data.device_id).async_subscribe()
