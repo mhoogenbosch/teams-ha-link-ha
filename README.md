@@ -19,7 +19,7 @@ below. The app's manual explains the PC side:
 
 ## Requirements
 
-- Home Assistant 2026.10 or newer, with the MQTT integration set up.
+- Home Assistant 2026.12 or newer, with the MQTT integration set up.
 - Teams HA Link on each PC, connected to the same MQTT broker. Use the newest version;
   the table below shows what an older app lacks.
 

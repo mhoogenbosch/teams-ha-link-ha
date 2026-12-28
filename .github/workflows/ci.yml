@@ -26,10 +26,10 @@ jobs:
       - name: Format
         run: ruff format --check .
 
-  # The oldest supported Home Assistant (hacs.json): 2026.10, with
-  # pytest-homeassistant-custom-component, which stopped at 2026.10.4.
+  # The oldest supported Home Assistant: the same version as in hacs.json. Pinned here and
+  # not in a requirements file, so that Dependabot does not raise it.
   pytest:
-    name: Pytest (HA 2026.10, minimum)
+    name: Pytest (minimum HA)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,12 +39,13 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements_test.txt
-      - run: pip install -r requirements_test.txt
-      - run: python -m pytest -q
+          cache-dependency-path: .github/workflows/ci.yml
+      - run: pip install "pytest-homeassistant[bluetooth]==2026.12.0"
+      # `-p pytest_homeassistant`: see the job below.
+      - run: python -m pytest -q -p pytest_homeassistant
 
-  # The current Home Assistant, with its own test package `pytest-homeassistant` (on PyPI
-  # since 2026.11, pinned to one release in requirements_test_current.txt).
+  # The current Home Assistant, with its own test package `pytest-homeassistant`,
+  # pinned to one release in requirements_test_current.txt.
   pytest-current:
     name: Pytest (current HA)
     runs-on: ubuntu-latest

@@ -41,7 +41,7 @@ from .conftest import DEVICE_ID, INFO_TOPIC, TITLE, info_payload
 def mock_setup_entry() -> Generator[AsyncMock]:
     """Do not set entries up: these tests are about the flow only."""
     with patch(
-        "custom_components.teams_ha_link.async_setup_entry", return_value=True
+        "custom_components.teams_ha_link.async_setup_entry", return_value=None
     ) as mock:
         yield mock
 
