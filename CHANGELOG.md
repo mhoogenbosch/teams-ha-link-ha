@@ -2,6 +2,16 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+- **Documentation: a shorter README.** The details moved to pages of their own in `docs/`;
+  setting names follow the new window of app 0.4.0. Corrected: the features of v0.4.0 below
+  need app **0.3.2** or newer (app 0.3.0 and 0.3.1 were never released).
+  *NL: **Documentatie: een kortere README.** De details staan nu op eigen pagina's in
+  `docs/`; de namen van instellingen volgen het nieuwe venster van app 0.4.0. Verbeterd: de
+  functies van v0.4.0 hieronder vragen app **0.3.2** of nieuwer (app 0.3.0 en 0.3.1 zijn
+  nooit uitgebracht).*
+
 ## v0.4.0 - 2026-12-26
 
 For app 0.3.0: three new sensors (Audio output, Idle minutes, Screen sharing), the camera
