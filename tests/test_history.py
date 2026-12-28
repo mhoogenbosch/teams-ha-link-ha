@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 import json
 from typing import Any
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
@@ -78,14 +80,14 @@ async def _setup(
     aioclient_mock.get(RELEASES_URL, json=[release("v0.1.0")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def _send(hass: HomeAssistant, payload: str) -> None:
     # Not `retain=True`: a broker sends a live message without the retain flag, and Home
     # Assistant skips a second retained one.
     async_fire_mqtt_message(hass, TOPIC, payload)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
 
 
@@ -132,6 +134,41 @@ async def test_hours_land_at_their_own_hour(
     assert meta[MEETINGS][1]["unit_of_measurement"] is None
 
 
+async def test_the_start_does_not_wait_for_the_recorder(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+) -> None:
+    """While Home Assistant starts, the recorder does not work through its queue yet.
+
+    Its bootstrap waits for every task that is not a background task, like
+    `async_block_till_done` does here.
+    """
+    await _setup(hass, pc_entry, aioclient_mock)
+    started, waiting = asyncio.Event(), asyncio.Event()
+
+    async def wait_for_start(_: Recorder) -> None:
+        waiting.set()
+        await started.wait()
+
+    with patch.object(Recorder, "async_block_till_done", wait_for_start):
+        async_fire_mqtt_message(hass, TOPIC, message({2: (60, 2)}))
+        await waiting.wait()
+        start = asyncio.create_task(hass.async_block_till_done())
+        # No timeout: the clock stands still in these tests.
+        for _ in range(100):
+            await asyncio.sleep(0)
+        start_is_done = start.done()
+        started.set()
+        await start
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert start_is_done
+    await async_wait_recording_done(hass)
+    assert await _rows(hass, MINUTES) == [(2, 60, 60)]
+
+
 async def test_the_same_hours_again_change_nothing_and_new_ones_count_on(
     recorder_mock: Recorder,
     hass: HomeAssistant,
@@ -146,7 +183,7 @@ async def test_the_same_hours_again_change_nothing_and_new_ones_count_on(
     # Two messages right after each other: the second counts on from the first.
     async_fire_mqtt_message(hass, TOPIC, message({50: (35, 1), 4: (10, 1)}))
     async_fire_mqtt_message(hass, TOPIC, message({50: (35, 1), 4: (10, 1), 3: (5, 0)}))
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
     expected = [(50, 35, 35), (4, 10, 45), (3, 5, 50)]
     assert await _rows(hass, MINUTES) == expected

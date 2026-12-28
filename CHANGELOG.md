@@ -2,6 +2,16 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+- **Fixed: Home Assistant took about five minutes longer to start with v0.5.0.** When a PC had
+  new meeting hours, the import of the statistics waited for the database, which only
+  continues once Home Assistant has started. The import now runs in the background.
+  *NL: **Opgelost: Home Assistant deed er met v0.5.0 ongeveer vijf minuten langer over om te
+  starten.** Had een pc nieuwe vergaderuren, dan wachtte de import van de statistieken op de
+  database, die pas verdergaat als Home Assistant is gestart. De import loopt nu op de
+  achtergrond.*
+
 ## v0.5.0 - 2026-12-28
 
 Ask Assist who is in a meeting, see meeting minutes at the hour they took place, and get a
