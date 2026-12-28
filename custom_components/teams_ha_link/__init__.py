@@ -37,6 +37,7 @@ from .const import (
 from .entities import APP_PLATFORMS, unknown_features
 from .github import ReleaseCoordinator, async_get_release_coordinator
 from .helpers import companion_device_identifier, find_mqtt_device
+from .history import StatisticsImport
 from .install import InstallRequests
 from .issues import (
     PcRemovedIssueTimer,
@@ -173,6 +174,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TeamsHaLinkConfigEntry) 
     installs = data.installs = InstallRequests(hass, device_id)
     # Unloading ends a waiting install request with `no_answer`.
     entry.async_on_unload(await installs.async_subscribe())
+    await _async_setup_topics(hass, entry, data)
 
     entry.async_on_unload(
         data.async_add_listener(
@@ -275,6 +277,16 @@ async def _async_setup_toasts(
     popups = Popups(hass, data.device_id, ha_device_id)
     entry.async_on_unload(await popups.async_subscribe())
     data.popups = popups
+
+
+async def _async_setup_topics(
+    hass: HomeAssistant, entry: TeamsHaLinkConfigEntry, data: PcData
+) -> None:
+    """Listen to the app's topics that feed something else than an entity."""
+    # Meeting minutes and meetings per hour in long-term statistics (#11).
+    entry.async_on_unload(
+        await StatisticsImport(hass, entry, data.device_id).async_subscribe()
+    )
 
 
 async def _async_migration_store(

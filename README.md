@@ -50,6 +50,7 @@ Does the PC already have entities from MQTT discovery? Read
 | [Audio output](docs/sensors.md#audio-output) | Whether calls play on a headset or on speakers | 0.3.2 |
 | [Idle minutes](docs/sensors.md#idle-minutes) | Minutes since the last keyboard, mouse, touch or pen input | 0.3.2 |
 | [Screen sharing](docs/sensors.md#screen-sharing) | On while you share your screen in Teams; the app then holds toasts back | 0.3.2 |
+| [Statistics per hour](docs/sensors.md#statistics-per-hour) | Meeting minutes and meetings at the hour they took place, also for days the PC was away | 0.2.0 |
 | [Toast](docs/toast.md) | `teams_ha_link.send_toast`: a notification with a camera picture and up to three buttons, which returns the clicked button | 0.2.0 |
 | [Camera popup](docs/camera-popup.md) | `teams_ha_link.show_popup`: a large camera picture in the corner of the screen, without taking the focus | 0.3.2 |
 | [Updates](#updates) | The installed and the latest app version, with an [Install](docs/install-from-home-assistant.md) button | 0.1, Install 0.3.2 |
@@ -181,7 +182,9 @@ cards:
 ```
 
 The chart uses `meeting_minutes_total`, a lifetime counter, so days spent away from home
-are counted correctly once the laptop reconnects.
+are counted correctly once the laptop reconnects, but they all land on the day of the
+reconnect. To see them on the right day, use the
+[statistics per hour](docs/sensors.md#statistics-per-hour) instead.
 
 ## Broker security
 

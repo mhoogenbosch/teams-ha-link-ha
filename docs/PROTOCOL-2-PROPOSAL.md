@@ -45,6 +45,11 @@ a `reset_at` field so the import can start a new series.
 - `minutes` is rounded per hour; a meeting counts in the hour in which it reaches 60 s.
 - `since` narrows the window of the answer, which is retained too; `from` says what it
   covers.
+- The integration (`history.py`, issue #11) stores the hours as external statistics
+  (`async_add_external_statistics`), and only ever appends hours after the last stored one.
+  So a reset or a new installation of the app cannot wipe history and `reset_at` is not
+  needed. It does not send `stats/request`: the app publishes the full window after every
+  connect and every hour.
 - `stats/request` is exactly `{"since": "<RFC 3339 on a whole UTC hour>"}`, at most 256
   bytes, rate limited.
 
