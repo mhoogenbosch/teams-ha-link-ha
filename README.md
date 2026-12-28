@@ -95,9 +95,12 @@ Home Assistant raises a repair when:
 - a PC runs an app that is a minor version (or more) behind;
 - the app speaks a newer protocol than this integration understands (or its protocol number
   is missing or invalid): update the integration. A PC you already added keeps working with what protocol 1 offers; a new PC
-  cannot be added until then. All app versions so far use protocol 1;
+  cannot be added until then. All app versions so far use protocol 1.
+  The app's plain MQTT entities keep working whatever the protocol;
 - a PC's entities can move to this integration, or that move waits (see
   [One device per PC](docs/one-device-per-pc.md));
+- MQTT discovery was turned back on in the app after that move, or the app does not let
+  Home Assistant change that setting;
 - the app was removed from a PC with **Remove app data** and nothing new arrives within 45
   seconds. The repair offers to remove that PC's integration entry, asks for confirmation
   first, and clears itself if the PC comes back. A PC that is merely offline, or whose info
@@ -188,8 +191,9 @@ answer a toast in your place. Give each PC its own broker user that can only rea
 topics.
 
 > [!WARNING]
-> **Do not let a toast answer open a lock, a gate or anything like it** without the broker
-> rules from [Broker security](docs/broker-security.md).
+> **Do not let a toast answer open a lock, a gate or anything like it** unless
+> your broker passes every check under *Toast answers* in
+> [Broker security](docs/broker-security.md). Pasting the example rules alone is not enough.
 
 ## Privacy
 
