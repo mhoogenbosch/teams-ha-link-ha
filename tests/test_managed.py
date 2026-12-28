@@ -119,13 +119,16 @@ async def _setup(
     return client
 
 
-async def _reloaded(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+async def _reloaded(
+    hass: HomeAssistant, entry: MockConfigEntry, before: ManagedSettings
+) -> None:
     """Wait for the reload that follows once the app's discovery is off (#42).
 
     A test that ends during it leaves an MQTT timer behind and fails at teardown.
     """
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data.settings is not before
 
 
 # Parsers.
@@ -247,7 +250,7 @@ async def test_pending_then_ok_checks_the_state(
     # Not retained, QoS 0: a duplicate would be a second question.
     assert app.publishes[0][2:] == (0, False)
     assert client.state == SettingsState(5, True, False)
-    await _reloaded(hass, pc_entry)
+    await _reloaded(hass, pc_entry, client)
 
 
 async def test_ok_without_the_state_is_not_applied(
@@ -278,7 +281,7 @@ async def test_stale_is_retried_once_with_the_new_revision(
     )
     assert await client.async_request_discovery_off() is Outcome.OK
     assert [r["revision"] for r in app.requests] == [4, 6]
-    await _reloaded(hass, pc_entry)
+    await _reloaded(hass, pc_entry, client)
 
 
 async def test_stale_twice_gives_up(
@@ -359,7 +362,7 @@ async def test_busy_waits_for_the_open_question(
     )
     assert await client.async_request_discovery_off() is Outcome.OK
     assert len(app.requests) == 3
-    await _reloaded(hass, pc_entry)
+    await _reloaded(hass, pc_entry, client)
 
 
 async def test_one_request_at_a_time(
@@ -613,7 +616,7 @@ async def test_foreign_answers_after_pending_are_ignored(
     assert await client.async_request_discovery_off() is Outcome.OK
     # The foreign `stale` caused no second request.
     assert len(app.requests) == 1
-    await _reloaded(hass, pc_entry)
+    await _reloaded(hass, pc_entry, client)
 
 
 async def test_stale_after_pending_when_the_window_changed(
@@ -637,7 +640,7 @@ async def test_stale_after_pending_when_the_window_changed(
     )
     assert await client.async_request_discovery_off() is Outcome.OK
     assert [r["revision"] for r in app.requests] == [4, 5]
-    await _reloaded(hass, pc_entry)
+    await _reloaded(hass, pc_entry, client)
 
 
 async def test_publish_error_is_not_connected(
