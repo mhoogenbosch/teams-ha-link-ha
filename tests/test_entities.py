@@ -1058,6 +1058,23 @@ def test_unknown_features() -> None:
     assert unknown_features(("update_install", "toast_rich", "meeting")) == []
 
 
+def test_every_capability_of_the_app_is_known() -> None:
+    """An unlisted capability counts as an unknown entity and blocks the migration.
+
+    The app's own list, `CAPABILITIES` and `CAP_UPDATE_INSTALL` in `core/discovery.rs`.
+    """
+    app_capabilities = (
+        "stats_hourly",
+        "toast_rich",
+        "managed_settings",
+        "ha_discovery_setting",
+        "meeting",
+        "popup_image",
+        "update_install",
+    )
+    assert unknown_features(app_capabilities) == []
+
+
 def test_parse_history_ignores_unknown_keys() -> None:
     """A newer app may add fields; the known ones still count."""
     payload = json.dumps(

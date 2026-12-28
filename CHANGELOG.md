@@ -4,6 +4,14 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 
 ## Unreleased
 
+- **Fixed: moving a PC's entities was not offered with app 0.3.2 or newer.** The integration
+  took the app's camera popup function for an unknown entity. The repair "Move the entities
+  of *PC* to this integration" then never appeared. PCs that were moved before are not
+  affected.
+  *NL: **Opgelost: het overzetten van de entiteiten van een pc werd niet aangeboden met app
+  0.3.2 of nieuwer.** De integratie zag de camerapopup van de app aan voor een onbekende
+  entiteit. De reparatie om de entiteiten over te zetten verscheen daardoor nooit. Pc's die
+  al waren overgezet, hebben hier geen last van.*
 - **Home Assistant 2026.12 is now the minimum** (was 2026.10). HACS does not offer this
   version on an older Home Assistant.
   *NL: **Home Assistant 2026.12 is nu het minimum** (was 2026.10). HACS biedt deze versie
