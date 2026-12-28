@@ -190,7 +190,11 @@ class StatisticsImport:
             # refuse every message of such a PC.
             _LOGGER.debug("Ignoring hours in the future on %s", msg.topic)
             return
-        self._entry.async_create_task(
+        # In the background: the app's retained message comes in while Home Assistant starts,
+        # and the import then waits for the recorder, which only works through its queue once
+        # Home Assistant has started. A normal task made the start wait for the import, and so
+        # last until the 5 minute limit (v0.5.0).
+        self._entry.async_create_background_task(
             self._hass, self._async_import(stats), f"{DOMAIN} statistics import"
         )
 
