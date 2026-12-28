@@ -15,9 +15,11 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
 
 from .const import (
+    APP_ISSUES_URL,
     CONF_DEVICE_ID,
     DOMAIN,
     ISSUE_DISCOVERY_BACK_ON,
+    ISSUE_LOG_FORMAT,
     ISSUE_MIGRATE,
     ISSUE_MIGRATION_WAITING,
     ISSUE_OUTDATED,
@@ -29,7 +31,7 @@ from .const import (
     PC_REMOVED_DELAY,
     SUPPORTED_PROTOCOL,
 )
-from .entities import unknown_features
+from .entities import LOG_HEALTH_OPTIONS, unknown_features
 from .github import LatestRelease
 from .install import CAP_UPDATE_INSTALL
 from .managed import SettingsState, supports_managed_discovery
@@ -255,6 +257,38 @@ def async_delete_issues(hass: HomeAssistant, device_id: str) -> None:
     """
     ir.async_delete_issue(hass, DOMAIN, protocol_issue_id(device_id))
     ir.async_delete_issue(hass, DOMAIN, outdated_issue_id(device_id))
+    ir.async_delete_issue(hass, DOMAIN, log_format_issue_id(device_id))
+
+
+def log_format_issue_id(device_id: str) -> str:
+    """Return the issue id for a Teams log the app cannot read."""
+    return f"{ISSUE_LOG_FORMAT}_{device_id}"
+
+
+@callback
+def async_update_log_format_issue(
+    hass: HomeAssistant, device_id: str, title: str, health: str | None
+) -> None:
+    """Follow the app's `teams_log_health` (#14).
+
+    The app reports `unknown_format` only after it held for five minutes. Any other known
+    state ends the repair; an unreadable value changes nothing (unknown is not "ok").
+    """
+    if health not in LOG_HEALTH_OPTIONS:
+        return
+    if health != "unknown_format":
+        ir.async_delete_issue(hass, DOMAIN, log_format_issue_id(device_id))
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        log_format_issue_id(device_id),
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        learn_more_url=APP_ISSUES_URL,
+        translation_key=ISSUE_LOG_FORMAT,
+        translation_placeholders={"title": title},
+    )
 
 
 @callback

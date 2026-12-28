@@ -18,6 +18,11 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   *NL: **Nieuw: vergaderminuten en vergaderingen per uur in de langetermijnstatistieken
   (#11).** Uren waarin de pc niet thuis was, komen na het verbinden op hun eigen uur te
   staan, tot 14 dagen terug. Vraagt app 0.2.0 of nieuwer.*
+- **New: a repair when the app can no longer read the Teams log (#14)**, usually after a Teams
+  update. It clears itself once the log is readable again. Needs app 0.1.3 or newer.
+  *NL: **Nieuw: een reparatiemelding als de app het Teams-log niet meer kan lezen (#14)**,
+  meestal na een update van Teams. Hij verdwijnt vanzelf zodra het log weer leesbaar is.
+  Vraagt app 0.1.3 of nieuwer.*
 - **Home Assistant 2026.12 is now the minimum** (was 2026.10). HACS does not offer this
   version on an older Home Assistant.
   *NL: **Home Assistant 2026.12 is nu het minimum** (was 2026.10). HACS biedt deze versie
