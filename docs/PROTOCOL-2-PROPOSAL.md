@@ -203,6 +203,9 @@ With it, Assist can say how long a meeting has been going on.
   the last message stays retained until the next connect. **`meeting` is therefore only
   valid while `availability` is `online`.**
 - No title and no participants.
+- The integration (`assist.py`, `llm.py`, issue #15) answers the intent
+  `TeamsHaLinkInMeeting` from the person sensors, with the duration from `since`. An
+  integration cannot bring its own sentences; see [Assist](assist.md).
 
 ## 5. Install requests from the update entity
 

@@ -1,0 +1,16 @@
+# Zinnen voor de integratie Teams HA Link.
+# Kopieer naar <config>/custom_sentences/nl/teams_ha_link.yaml
+language: "nl"
+intents:
+  TeamsHaLinkInMeeting:
+    data:
+      - sentences:
+          - "(zit|is) [er] iemand in [een] (meeting|vergadering|gesprek)"
+          - "wie (zit|is|zitten) [er] in [een] (meeting|vergadering|gesprek)"
+      - sentences:
+          - "(zit|is) {teams_person:person} in [een] (meeting|vergadering|gesprek)"
+          - "hoe lang zit {teams_person:person} al in [een] (meeting|vergadering|gesprek)"
+          - "hoelang zit {teams_person:person} al in [een] (meeting|vergadering|gesprek)"
+lists:
+  teams_person:
+    wildcard: true

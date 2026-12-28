@@ -1,0 +1,15 @@
+# Sentences for the integration Teams HA Link.
+# Copy to <config>/custom_sentences/en/teams_ha_link.yaml
+language: "en"
+intents:
+  TeamsHaLinkInMeeting:
+    data:
+      - sentences:
+          - "is [there] (anyone|anybody|someone) in a (meeting|call)"
+          - "(who is|who's) in a (meeting|call)"
+      - sentences:
+          - "is {teams_person:person} in a (meeting|call)"
+          - "how long has {teams_person:person} been in a (meeting|call)"
+lists:
+  teams_person:
+    wildcard: true
