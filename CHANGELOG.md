@@ -2,7 +2,16 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.5.0 - 2026-12-28
+
+Ask Assist who is in a meeting, see meeting minutes at the hour they took place, and get a
+repair when a Teams update makes the log unreadable. Moving a PC's entities to this
+integration is offered again with app 0.3.2 or newer. **Needs Home Assistant 2026.12 or
+newer.** Restart Home Assistant after the update.
+*NL: Vraag Assist wie er in een meeting zit, zie vergaderminuten op het uur waarin ze
+vielen, en krijg een reparatiemelding als een update van Teams het log onleesbaar maakt. Het
+overzetten van de entiteiten van een pc wordt weer aangeboden met app 0.3.2 of nieuwer.
+**Vraagt Home Assistant 2026.12 of nieuwer.** Herstart Home Assistant na de update.*
 
 - **Fixed: moving a PC's entities was not offered with app 0.3.2 or newer.** The integration
   took the app's camera popup function for an unknown entity. The repair "Move the entities
