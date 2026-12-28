@@ -1,8 +1,9 @@
-# Sensors: audio output, idle minutes and screen sharing
+# Sensors and statistics
 
 [← Back to the README](../README.md)
 
-These three need app 0.3.2 or newer. With an older app they are not created.
+The three sensors need app 0.3.2 or newer; with an older app they are not created. The
+[statistics per hour](#statistics-per-hour) need app 0.2.0 or newer.
 
 ## Audio output
 
@@ -199,3 +200,44 @@ actions:
 
 There is no `not_from` on purpose: the change from `unknown` to `on` (the app starts while
 you share) must still turn the lamp orange.
+
+## Statistics per hour
+
+With app 0.2.0 or newer, the integration stores every PC's meeting time in Home Assistant's
+long-term statistics at the hour in which it took place. The app keeps those hours itself,
+also without a connection, and sends the last 14 days. So a day at the office shows up on
+that day, not as one jump when the laptop is back home.
+
+| Statistic | Meaning |
+|---|---|
+| `teams_ha_link:<device id>_meeting_minutes` | Meeting minutes per hour |
+| `teams_ha_link:<device id>_meetings` | Meetings per hour; a meeting counts from 60 seconds on |
+
+These are statistics, not entities: you find them in a statistics graph card and under
+**Developer tools → Statistics**, not in automations. The app's own sensors, such as
+**Meeting minutes total**, stay as they are.
+
+```yaml
+type: statistics-graph
+title: Meeting minutes per day
+entities:
+  - teams_ha_link:work_laptop_meeting_minutes
+stat_types:
+  - change
+period: day
+chart_type: bar
+days_to_show: 14
+```
+
+Good to know:
+
+- When a device id you set by hand has double, leading or trailing underscores, a short
+  code is added to it in the name of the statistic.
+- They start with the 14 days before the integration first gets them. Older history is not
+  added.
+- An hour appears after it has ended.
+- When Home Assistant and the PC do not see each other for more than 14 days, the hours
+  before that window are missing.
+- **Reset statistics** in the app does not clear them: what is stored stays, and new hours
+  are added to it. They also stay when you remove the PC from the integration.
+- They need Home Assistant's recorder, which is on by default.

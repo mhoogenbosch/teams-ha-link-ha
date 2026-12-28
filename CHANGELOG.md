@@ -12,6 +12,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   0.3.2 of nieuwer.** De integratie zag de camerapopup van de app aan voor een onbekende
   entiteit. De reparatie om de entiteiten over te zetten verscheen daardoor nooit. Pc's die
   al waren overgezet, hebben hier geen last van.*
+- **New: meeting minutes and meetings per hour in long-term statistics (#11).** Hours in which
+  the PC was away from home land at their own hour once it reconnects, up to 14 days back.
+  See [Statistics per hour](docs/sensors.md#statistics-per-hour). Needs app 0.2.0 or newer.
+  *NL: **Nieuw: vergaderminuten en vergaderingen per uur in de langetermijnstatistieken
+  (#11).** Uren waarin de pc niet thuis was, komen na het verbinden op hun eigen uur te
+  staan, tot 14 dagen terug. Vraagt app 0.2.0 of nieuwer.*
 - **Home Assistant 2026.12 is now the minimum** (was 2026.10). HACS does not offer this
   version on an older Home Assistant.
   *NL: **Home Assistant 2026.12 is nu het minimum** (was 2026.10). HACS biedt deze versie
