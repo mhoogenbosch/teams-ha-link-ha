@@ -2,7 +2,7 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.5.1 - 2026-12-28
 
 - **Fixed: Home Assistant took about five minutes longer to start with v0.5.0.** When a PC had
   new meeting hours, the import of the statistics waited for the database, which only
