@@ -46,7 +46,7 @@ Each button is a title, or a set of these fields:
 |---|---|---|
 | `title` | required | The text on the button; longer than 40 characters is cut. |
 | `id` | optional | 1-32 of `a-z 0-9 _`, returned as `button`. Without one it is made from the title: "Open door" becomes `open_door`. |
-| `confirm` | optional | `true`: the first click turns the button orange with "Click again: ...", and only a second click within 5 seconds counts. A double click does not count as two. |
+| `confirm` | optional | `true`: the first click turns the button orange with "Click again: ...", and only a second click within 5 seconds counts. A double click or a series of fast clicks does not count as two. |
 | `path` | optional | A Home Assistant page that opens as well. |
 
 - **A page is a path, never an address.** The user of the PC types the address of Home
@@ -55,11 +55,14 @@ Each button is a title, or a set of these fields:
   after a real click. The browser asks for your Home Assistant login when it does not have
   one yet.
 - A path starts with one `/`, has at most 256 characters, and holds only letters, digits and
-  `- . _ ~ /`, with `= & : , +` too after a `?` or `#`. Paths under `/auth`, `/api` and
-  `/_my_redirect` are refused: a link there can hand out access or start something. The
-  action and the app both check this.
+  `- . _ ~ /`, with `= & : , +` too after a `?` or `#`. Refused are the
+  pages of Home Assistant that we know can hand out access or prepare a change from a link:
+  everything under `/auth`, `/api`, `/config` (the settings, with the developer tools),
+  `/hassio`, `/developer-tools`, `/marketplace` and `/hacs`, and every `_my_redirect` link.
+  Another address (`//`) after the `?` or `#` is refused too. The action and the app both
+  check this. What the link of a custom panel does is up to that panel.
 - Clicks in the first 0.7 seconds do not count, so a click you were just making elsewhere
-  does nothing. A click counts when the mouse button goes down and comes up on the same
+  does nothing; every click that comes too soon starts that time again. A click counts when the mouse button goes down and comes up on the same
   button; between the buttons nothing happens. Another mouse button closes the popup and
   opens nothing.
 - The buttons work only while the popup is on the screen, and every popup has one answer.
@@ -76,12 +79,14 @@ opens the page with the live camera. The door opens only on *Open door* with a s
 > - `confirm: true` is on;
 > - the automation acts on the answer of *this* request (`response_variable`), not on the
 >   event: the action stops waiting soon after the popup's timeout, so an answer that comes
->   later does nothing. Keep `timeout` short;
+>   later does nothing. Keep `timeout` short (20 seconds in the example);
+> - you treat the MQTT password of this PC as a key to the door: it may write the answer;
 > - you trust everybody who can use this PC while it is unlocked with the door.
 
 ```yaml
 alias: Doorbell popup with buttons
-mode: restart
+mode: parallel  # a second ring gets its own popup and answer
+max: 3
 triggers:
   - trigger: state
     entity_id: binary_sensor.front_door_ding
@@ -93,7 +98,7 @@ actions:
       device_id: 0123456789abcdef0123456789abcdef  # pick the PC in the editor
       title: Front door
       camera: camera.front_door
-      timeout: 30
+      timeout: 20
       width: 1000
       path: /lovelace/front-door
       buttons:
@@ -120,6 +125,11 @@ actions:
         target:
           entity_id: lock.front_door
 ```
+
+With `mode: parallel` every ring waits for the answer of its own popup: the newer popup takes
+the place of the older one, which answers `replaced`, so that run does nothing. Do not use
+`mode: restart` here: a second ring would throw away the answer to the popup you are just
+clicking.
 
 **Privacy.** The app keeps the picture in memory only, never on disk or in its log, and
 does not show it while you share your screen in Teams (as far as it can see that), while

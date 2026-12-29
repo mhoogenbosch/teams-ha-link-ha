@@ -89,14 +89,21 @@ MAX_PENDING_POPUPS: Final = 10
 
 
 # The paths the app opens (core/hapage.rs in the app): plain characters only, so a browser
-# reads the address in one way, and no page that hands out access or starts something.
+# reads the address in one way, and none of the pages of Home Assistant known to hand out
+# access or to prepare a change from a link: the OAuth pages, the API, the settings (import
+# a blueprint, add an integration or a repository of apps; the developer tools are
+# `config/tools`), their places in older versions, and the pages that install a repository.
 MAX_PATH: Final = 256
 _PATH_RE: Final = re.compile(
     r"(?P<steps>/[A-Za-z0-9._~/-]*)"
     r"(?:\?(?P<query>[A-Za-z0-9._~=&:,+/-]*))?"
     r"(?:#[A-Za-z0-9._~=&:,+/-]*)?"
 )
-_REFUSED_ROOTS: Final = frozenset({"auth", "api", "_my_redirect"})
+_REFUSED_ROOTS: Final = frozenset(
+    {"auth", "api", "config", "hassio", "developer-tools", "marketplace", "hacs"}
+)
+# The step of "My Home Assistant" links, at the root or inside a panel.
+_MY_REDIRECT: Final = "_my_redirect"
 
 
 def valid_path(path: str) -> bool:
@@ -105,6 +112,11 @@ def valid_path(path: str) -> bool:
         return False
     steps = match["steps"].split("/")[1:]
     if steps[0].lower() in _REFUSED_ROOTS or {".", ".."} & set(steps):
+        return False
+    if _MY_REDIRECT in (step.lower() for step in steps):
+        return False
+    # No other address inside the query or the fragment (`next=https://...`).
+    if "//" in path[len(match["steps"]) :]:
         return False
     # An empty step is only right at the end: `//` starts another host.
     return (
