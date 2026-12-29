@@ -41,7 +41,7 @@ waits does not end the popup.
 With `refresh: true` Home Assistant takes a new picture of the camera about every second and
 sends it to the popup that is open. This is a slow slide show, not video, and it has no
 sound: use a [page](#buttons-and-pages) with a camera card to really watch or talk. It needs
-an app that announces `popup_refresh` (newer than 0.4.0); with an older app the action stops
+an app that announces `popup_refresh` (app 0.5.0 or newer); with an older app the action stops
 with a clear error.
 
 - A new picture changes only the picture: the size of the popup, its timeout, and a button
@@ -63,7 +63,7 @@ with a clear error.
 
 ## Buttons and pages
 
-These need an app that announces `popup_actions` (newer than 0.4.0). With an older app the
+These need an app that announces `popup_actions` (app 0.5.0 or newer). With an older app the
 action stops with a clear error when you use them; without them nothing changes.
 
 Each button is a title, or a set of these fields:
