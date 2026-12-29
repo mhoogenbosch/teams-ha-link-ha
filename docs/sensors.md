@@ -221,7 +221,9 @@ With an app that announces them (newer than 0.4.0), the PC gets three entities:
   wake up.
 - *Displays* and *External display* are unknown when Windows does not let the app look; over
   Remote Desktop that can happen. While the PC is locked they keep their last value instead,
-  so locking at your desk does not look like leaving it.
+  so locking at your desk does not look like leaving it. If the number of monitors
+  changes behind the lock screen, for example when you undock, they become unknown until
+  Windows lets the app look again.
 - A change shows after about 5 seconds, because a dock switches displays one by one and the
   power can come and go for a moment; for the displays up to about 20 seconds at worst.
 - Privacy: only a number and on or off, never a name, serial number or resolution. Together
