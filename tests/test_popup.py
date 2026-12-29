@@ -47,6 +47,7 @@ from custom_components.teams_ha_link.popup import (
 )
 from custom_components.teams_ha_link.services import SHOW_POPUP_SCHEMA
 from custom_components.teams_ha_link.toast import shrink_image
+from homeassistant.components import mqtt
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, selector
@@ -1018,6 +1019,71 @@ async def test_refresh_survives_some_failures_but_not_a_dead_camera(
     # The popup itself goes on and still has its answer.
     _answer(hass, payload["id"], "clicked")
     assert (await task)["reason"] == "clicked"
+
+
+async def test_a_popup_that_cannot_be_sent_leaves_the_open_one_refreshing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    await _call(hass, {"device_id": device, **LIVE}, response=False)
+    (first,) = _payloads(mqtt_mock)
+    publish = mqtt.async_publish
+
+    async def only_updates(hass: HomeAssistant, topic: str, *args: Any) -> None:
+        if topic == SHOW_TOPIC:
+            raise HomeAssistantError("down")
+        await publish(hass, topic, *args)
+
+    with patch(f"{POPUP}.mqtt.async_publish", side_effect=only_updates):
+        with pytest.raises(HomeAssistantError):
+            await _call(hass, {"device_id": device, **LIVE}, response=False)
+        assert _refreshing() == 1
+        before = len(_updates(mqtt_mock))
+        await _until(lambda: len(_updates(mqtt_mock)) > before + 1)
+    assert json.loads(_updates(mqtt_mock)[-1].args[1])["id"] == first["id"]
+    _answer(hass, first["id"], "timeout")
+    await _assert_stopped(mqtt_mock, pictures)
+
+
+async def test_a_newer_popup_during_a_slow_publish_keeps_one_refresh(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    """The older publish finishes last: only the newest popup refreshes."""
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    publish = mqtt.async_publish
+    gate = asyncio.Event()
+    shows: list[str] = []
+
+    async def slow_first(
+        hass: HomeAssistant, topic: str, payload: str, *args: Any
+    ) -> None:
+        if topic == SHOW_TOPIC:
+            shows.append(json.loads(payload)["id"])
+            if len(shows) == 1:
+                await gate.wait()
+        await publish(hass, topic, payload, *args)
+
+    with patch(f"{POPUP}.mqtt.async_publish", side_effect=slow_first):
+        first = _call(hass, {"device_id": device, **LIVE}, response=False)
+        await _until(lambda: len(shows) == 1)
+        await _call(hass, {"device_id": device, **LIVE}, response=False)
+        gate.set()
+        await first
+        await _until(lambda: len(_updates(mqtt_mock)) >= 3)
+        assert _refreshing() == 1
+    assert {json.loads(c.args[1])["id"] for c in _updates(mqtt_mock)} == {shows[1]}
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    await _assert_stopped(mqtt_mock, pictures)
 
 
 async def test_refresh_does_not_start_when_the_popup_cannot_be_sent(

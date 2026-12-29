@@ -350,8 +350,6 @@ class Popups:
             buttons=frozenset(button.id for button in buttons or ()),
         )
         self._pending[popup_id] = pending
-        # The app shows one popup at a time: this one takes the place of the others.
-        self._stop_refreshing()
 
         @callback
         def deadline(_now: Any) -> None:
@@ -376,12 +374,13 @@ class Popups:
             self._pending.pop(popup_id, None)
             pending.future.cancel()
             raise
-        # Not when it ended, or a newer popup was sent, while the publish waited.
-        if (
-            refresh is not None
-            and next(reversed(self._pending), None) == popup_id
-            and self.online is not False
-        ):
+        # Nothing to do when it ended, or a newer popup came, while the publish waited.
+        if next(reversed(self._pending), None) != popup_id:
+            return pending.future
+        # The app shows one popup at a time: this one takes the place of the older ones. Only
+        # now, so a popup that cannot be sent does not stop the pictures of the open one.
+        self._stop_refreshing()
+        if refresh is not None and self.online is not False:
             pending.refresh = self._hass.async_create_background_task(
                 self._async_refresh(popup_id, image, refresh),
                 f"{DOMAIN} popup refresh",

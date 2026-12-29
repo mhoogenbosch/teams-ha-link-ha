@@ -51,12 +51,13 @@ with a clear error.
   the last one is not sent.
 - A picture that fails is skipped and the last good one stays. After five failures in a row
   Home Assistant stops trying for this popup.
-- It stops as soon as the popup has its answer or its time is over, the PC goes offline, you
-  send that PC a newer popup, or the integration is reloaded. That does not depend on
+- It stops as soon as the popup has its answer or its time is over, the PC goes offline, a
+  newer popup is sent to that PC, or the integration is reloaded. That does not depend on
   `response_variable`.
 - **What it costs.** Every picture is a JPEG of at most 1280 px and 192 KiB, so at most about
   260 KB per second over the broker, plus a snapshot from the camera and shrinking it in Home
-  Assistant. With a `timeout` of 20 seconds that is about 5 MB per popup at most. Some cameras,
+  Assistant. Every PC with an open popup that refreshes has its own: two PCs ask the camera
+  for two snapshots per second. With a `timeout` of 20 seconds that is about 5 MB per popup at most. Some cameras,
   such as battery cameras, do not like a request every second: leave it off for those.
 - A popup wider than 1280 screen pixels gets a little less sharp from the second picture on.
 
@@ -99,8 +100,10 @@ opens the page with the live camera. The door opens only on *Open door* with a s
 > A button may open a lock, a gate or anything like it only when all of these are true:
 >
 > - an active broker ACL lets only Home Assistant and this PC's own MQTT user reach
->   `popup/show` and `popup/result` of this PC ([Broker security](broker-security.md)).
->   Without it, whoever can read the first and write the second can open the door;
+>   `popup/show`, `popup/update` and `popup/result` of this PC
+>   ([Broker security](broker-security.md)). Without it, whoever can read the first and write
+>   the last can open the door, and whoever can write one of the first two can put another
+>   picture above the real button, so that you open the door for somebody else;
 > - `confirm: true` is on;
 > - the automation acts on the answer of *this* request (`response_variable`), not on the
 >   event: the action stops waiting soon after the popup's timeout, so an answer that comes

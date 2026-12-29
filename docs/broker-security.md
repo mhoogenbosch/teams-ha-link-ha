@@ -67,14 +67,16 @@ the points under toast answers apply here too. With
 [refresh](camera-popup.md#a-picture-that-refreshes) the newer pictures go over
 `teamshalink/my_pc/popup/update`, which the same ACL lines cover: whoever can read it sees
 about a picture per second while a popup is open, and whoever knows the id of the open popup
-can change its picture, not its text or its buttons.
+can change its picture, not its text or its buttons. With a button for a door that is enough
+to mislead: somebody else's picture above the real *Open door*.
 
 With [buttons](camera-popup.md#buttons-and-pages) that matters more: whoever can read
 `popup/show` and write `popup/result` can answer "clicked *Open door*" without anybody at
 the PC. The second click (`confirm`) protects against a mistake at the PC, not against
 somebody on the broker. So let a button open a lock, a gate or anything like it only when:
 
-- the ACL is active and meets all the points under toast answers;
+- the ACL is active and meets all the points under toast answers, for `popup/show`,
+  `popup/update` and `popup/result`: nobody else can read or write them;
 - the button has `confirm: true`;
 - the automation uses the answer of its own request (`response_variable`) and the popup has a
   short `timeout`, so the door only opens shortly after the bell;
