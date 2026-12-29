@@ -11,6 +11,7 @@ PCs.
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 import logging
 from typing import Any, Final
 
@@ -34,6 +35,7 @@ from .helpers import app_device_id_for_ha_device
 from .popup import (
     CAP_POPUP_ACTIONS,
     CAP_POPUP_IMAGE,
+    CAP_POPUP_REFRESH,
     DEFAULT_TIMEOUT as POPUP_DEFAULT_TIMEOUT,
     DEFAULT_WIDTH,
     IMAGE_BUDGET as POPUP_IMAGE_BUDGET,
@@ -41,9 +43,11 @@ from .popup import (
     MAX_WIDTH,
     MIN_TIMEOUT as POPUP_MIN_TIMEOUT,
     MIN_WIDTH,
+    REFRESH_BUDGET,
     PopupButton,
     Popups,
     image_max_side,
+    refresh_max_side,
     valid_path,
 )
 from .toast import (
@@ -72,6 +76,7 @@ ATTR_TIMEOUT: Final = "timeout"
 ATTR_WIDTH: Final = "width"
 ATTR_PATH: Final = "path"
 ATTR_CONFIRM: Final = "confirm"
+ATTR_REFRESH: Final = "refresh"
 
 
 def _button(value: Any, schema: vol.Schema | None = None) -> dict[str, Any]:
@@ -175,6 +180,7 @@ SHOW_POPUP_SCHEMA: Final = vol.Schema(
         vol.Optional(ATTR_BUTTONS, default=list): vol.All(
             cv.ensure_list, vol.Length(max=MAX_BUTTONS), [_popup_button]
         ),
+        vol.Optional(ATTR_REFRESH, default=False): cv.boolean,
     }
 )
 
@@ -250,11 +256,13 @@ def _popups_for_device(
     ha_device_id: str,
     *,
     actions: bool = False,
+    refresh: bool = False,
     before: Popups | None = None,
 ) -> tuple[str, Popups]:
     """Return the PC's title and its camera popups, or raise a translated error.
 
     `actions`: the popup has buttons or a page, which an older app would refuse.
+    `refresh`: it gets newer pictures, which an older app would ignore.
     """
     found = _listener_for_device(
         hass,
@@ -264,15 +272,19 @@ def _popups_for_device(
         unsupported_key="popup_image_unsupported",
         before=before,
     )
-    if actions:
-        found = _listener_for_device(
-            hass,
-            ha_device_id,
-            attr="popups",
-            capability=CAP_POPUP_ACTIONS,
-            unsupported_key="popup_actions_unsupported",
-            before=before,
-        )
+    for wanted, capability, unsupported_key in (
+        (actions, CAP_POPUP_ACTIONS, "popup_actions_unsupported"),
+        (refresh, CAP_POPUP_REFRESH, "popup_refresh_unsupported"),
+    ):
+        if wanted:
+            found = _listener_for_device(
+                hass,
+                ha_device_id,
+                attr="popups",
+                capability=capability,
+                unsupported_key=unsupported_key,
+                before=before,
+            )
     return found
 
 
@@ -406,7 +418,10 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
         for made, raw in zip(toast_buttons(raw_buttons), raw_buttons, strict=True)
     ]
     actions = bool(buttons) or path is not None
-    title, popups = _popups_for_device(hass, call.data[ATTR_DEVICE_ID], actions=actions)
+    refresh: bool = call.data[ATTR_REFRESH]
+    title, popups = _popups_for_device(
+        hass, call.data[ATTR_DEVICE_ID], actions=actions, refresh=refresh
+    )
     if not mqtt.is_connected(hass):
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="mqtt_not_connected"
@@ -431,7 +446,11 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
     # The entry may have been unloaded or reloaded during the snapshot: look the PC up
     # again, so the popup goes through the listener that is loaded now.
     title, popups = _popups_for_device(
-        hass, call.data[ATTR_DEVICE_ID], actions=actions, before=popups
+        hass,
+        call.data[ATTR_DEVICE_ID],
+        actions=actions,
+        refresh=refresh,
+        before=popups,
     )
 
     future = await popups.async_send(
@@ -441,6 +460,15 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
         width,
         path=path,
         buttons=buttons,
+        refresh=partial(
+            async_camera_snapshot,
+            hass,
+            camera,
+            max_side=refresh_max_side(width),
+            budget=REFRESH_BUDGET,
+        )
+        if refresh
+        else None,
     )
     # The picture is in the published payload now; do not keep it while waiting.
     del image

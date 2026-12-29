@@ -16,6 +16,12 @@ the answer then holds `"button"` when one was chosen. Only a path is ever sent: 
 user sets the address it belongs to in the app, which opens nothing without it. An app
 without the capability refuses these fields, so they are never sent to it.
 
+With `popup_refresh` the app takes newer pictures for the popup on the screen on
+`teamshalink/<id>/popup/update`: `{"id", "image"}`, at most 384 KiB and 1920 px, without an
+answer. `async_send(refresh=...)` then sends one about every second, one at a time, until
+the popup has its answer, its deadline passes, the PC goes offline, a newer popup is sent
+to it or the entry unloads.
+
 A request over the app's pre-limit is dropped without an answer, so every popup has its
 own deadline here: its timeout plus ANSWER_MARGIN. Then the answer is `no_answer`.
 `duplicate` is ignored: the waiting popup answers for itself. Every popup ends in exactly
@@ -30,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 import json
 import logging
@@ -58,6 +65,7 @@ _LOGGER = logging.getLogger(__name__)
 
 CAP_POPUP_IMAGE: Final = "popup_image"
 CAP_POPUP_ACTIONS: Final = "popup_actions"
+CAP_POPUP_REFRESH: Final = "popup_refresh"
 EVENT_POPUP_RESULT: Final = f"{DOMAIN}_popup_result"
 
 # The app's limits (core/popup.rs in the app).
@@ -77,6 +85,18 @@ DEFAULT_WIDTH: Final = 640
 # within the app's 1 MiB picture and 1.5 MiB payload.
 IMAGE_MAX_SIDE_CAP: Final = 1920
 IMAGE_BUDGET: Final = 768 * 1024
+
+# Newer pictures (`popup/update`): smaller than the first one, because one goes over the
+# broker every second. 1280 px is sharp in a popup of 1280 screen pixels; a wider one gets a
+# little softer. The app takes at most 384 KiB and 1920 px.
+REFRESH_INTERVAL: Final = 1.0
+# At least this long between two pictures, also when one took longer than the interval.
+REFRESH_REST: Final = 0.2
+REFRESH_MAX_SIDE: Final = 1280
+REFRESH_BUDGET: Final = 192 * 1024
+MAX_UPDATE_PAYLOAD: Final = 528 * 1024
+# After this many failed pictures in a row the refresh stops; the last one stays.
+REFRESH_MAX_FAILURES: Final = 5
 
 # Seconds after the popup's own timeout before the answer is `no_answer`: the broker round
 # trip, plus the app's work before the timeout starts (it starts once the popup is on the
@@ -127,6 +147,18 @@ def valid_path(path: str) -> bool:
 def image_max_side(width: int) -> int:
     """Return the longest side of the picture to send for a popup `width` px wide."""
     return min(2 * width, IMAGE_MAX_SIDE_CAP)
+
+
+def refresh_max_side(width: int) -> int:
+    """Return the longest side of a newer picture for a popup `width` px wide."""
+    return min(image_max_side(width), REFRESH_MAX_SIDE)
+
+
+def update_payload(popup_id: str, image: bytes) -> str:
+    """Return the JSON for `popup/update`."""
+    return json.dumps(
+        {"id": popup_id, "image": base64.b64encode(image).decode("ascii")}
+    )
 
 
 class PopupTooLargeError(ValueError):
@@ -208,6 +240,14 @@ class _Pending:
     cancel_timer: CALLBACK_TYPE | None = None
     # The ids of its buttons: no other id is an answer.
     buttons: frozenset[str] = field(default_factory=frozenset)
+    # Sends newer pictures while the popup is open.
+    refresh: asyncio.Task[None] | None = None
+
+    def stop_refresh(self) -> None:
+        """Send no more pictures."""
+        if self.refresh is not None:
+            self.refresh.cancel()
+            self.refresh = None
 
 
 class Popups:
@@ -219,6 +259,7 @@ class Popups:
         self._ha_device_id = ha_device_id
         base = f"{TOPIC_BASE}/{device_id}"
         self._show_topic = f"{base}/popup/show"
+        self._update_topic = f"{base}/popup/update"
         self._result_topic = f"{base}/popup/result"
         self._availability_topic = f"{base}/availability"
         self._pending: dict[str, _Pending] = {}
@@ -267,8 +308,12 @@ class Popups:
         *,
         path: str | None = None,
         buttons: list[PopupButton] | None = None,
+        refresh: Callable[[], Awaitable[bytes]] | None = None,
     ) -> asyncio.Future[PopupResult]:
         """Publish one popup and return the future of its one answer.
+
+        `refresh` returns a newer picture; with it the popup gets one about every second
+        until it ends. Only for an app with `popup_refresh`.
 
         The future always ends: with the app's answer, `no_answer` after the popup's
         timeout plus ANSWER_MARGIN seconds, or when the entry unloads. Raises a
@@ -329,7 +374,58 @@ class Popups:
             self._pending.pop(popup_id, None)
             pending.future.cancel()
             raise
+        # Nothing to do when it ended, or a newer popup came, while the publish waited.
+        if next(reversed(self._pending), None) != popup_id:
+            return pending.future
+        # The app shows one popup at a time: this one takes the place of the older ones. Only
+        # now, so a popup that cannot be sent does not stop the pictures of the open one.
+        self._stop_refreshing()
+        if refresh is not None and self.online is not False:
+            pending.refresh = self._hass.async_create_background_task(
+                self._async_refresh(popup_id, image, refresh),
+                f"{DOMAIN} popup refresh",
+            )
         return pending.future
+
+    @callback
+    def _stop_refreshing(self) -> None:
+        for pending in self._pending.values():
+            pending.stop_refresh()
+
+    async def _async_refresh(
+        self, popup_id: str, last: bytes, refresh: Callable[[], Awaitable[bytes]]
+    ) -> None:
+        """Send newer pictures for one popup, one at a time, until it is cancelled.
+
+        The next picture is only asked for after the previous one is sent, so a slow
+        camera or broker gives fewer pictures and never a queue. The answer's deadline
+        cancels it at the latest.
+        """
+        loop = self._hass.loop
+        failures = 0
+        started = loop.time()
+        while failures < REFRESH_MAX_FAILURES:
+            await asyncio.sleep(
+                max(started + REFRESH_INTERVAL - loop.time(), REFRESH_REST)
+            )
+            started = loop.time()
+            try:
+                image = await refresh()
+                payload = update_payload(popup_id, image)
+                if len(payload) > MAX_UPDATE_PAYLOAD:
+                    raise HomeAssistantError("popup picture too large")
+                if image != last:
+                    await mqtt.async_publish(
+                        self._hass, self._update_topic, payload, 0, False
+                    )
+            except HomeAssistantError as err:
+                # The popup keeps its last good picture.
+                failures += 1
+                _LOGGER.debug("No newer picture for a popup: %s", err)
+                continue
+            failures = 0
+            last = image
+        _LOGGER.debug("Stopped the pictures of a popup after %s failures", failures)
 
     @callback
     def _availability_received(self, msg: mqtt.ReceiveMessage) -> None:
@@ -339,6 +435,8 @@ class Popups:
         if online is None and msg.payload:
             return
         self.online = online
+        if online is False:
+            self._stop_refreshing()
 
     @callback
     def _result_received(self, msg: mqtt.ReceiveMessage) -> None:
@@ -366,6 +464,7 @@ class Popups:
         pending = self._pending.pop(popup_id, None)
         if pending is None:
             return
+        pending.stop_refresh()
         result = PopupResult(
             popup_id, reason, button, with_button=bool(pending.buttons)
         )

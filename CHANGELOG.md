@@ -16,6 +16,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   het antwoord staat op welke knop is geklikt. Alleen het pad van een pagina wordt verstuurd;
   het adres stel je in de app op de pc in. Vraagt een app die `popup_actions` meldt; zonder de
   nieuwe velden verandert er niets.*
+- **New: a camera popup that refreshes its picture.** With *Refresh the picture* in the
+  action *Show camera popup*, Home Assistant sends a new picture about every second while the
+  popup is open. Off by default; needs an app that announces `popup_refresh`.
+  *NL: **Nieuw: een camerapopup die zijn foto ververst.** Met *Foto verversen* in de actie
+  *Camerapopup tonen* stuurt Home Assistant ongeveer elke seconde een nieuwe foto zolang de
+  popup open is. Staat standaard uit; vraagt een app die `popup_refresh` meldt.*
 
 ## v0.5.1 - 2026-12-28
 

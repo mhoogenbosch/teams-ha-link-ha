@@ -107,3 +107,7 @@ show_popup:
             path:
               selector:
                 text:
+    refresh:
+      default: false
+      selector:
+        boolean:

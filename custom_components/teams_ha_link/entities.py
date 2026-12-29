@@ -207,6 +207,7 @@ CAPABILITIES: Final = frozenset(
         "meeting",
         "popup_image",
         "popup_actions",
+        "popup_refresh",
         "update_install",
     }
 )

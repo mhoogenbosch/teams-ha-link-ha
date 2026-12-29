@@ -27,19 +27,27 @@ from custom_components.teams_ha_link.const import DOMAIN
 from custom_components.teams_ha_link.popup import (
     ANSWER_MARGIN,
     CAP_POPUP_ACTIONS,
+    CAP_POPUP_REFRESH,
     EVENT_POPUP_RESULT,
     IMAGE_BUDGET,
     MAX_PATH,
     MAX_PENDING_POPUPS,
     MAX_POPUP_PAYLOAD,
+    MAX_UPDATE_PAYLOAD,
+    REFRESH_BUDGET,
+    REFRESH_MAX_FAILURES,
+    REFRESH_MAX_SIDE,
     PopupButton,
     PopupTooLargeError,
     image_max_side,
     popup_payload,
+    refresh_max_side,
+    update_payload,
     valid_path,
 )
 from custom_components.teams_ha_link.services import SHOW_POPUP_SCHEMA
 from custom_components.teams_ha_link.toast import shrink_image
+from homeassistant.components import mqtt
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr, selector
@@ -50,8 +58,10 @@ from .conftest import DEVICE_ID, INFO_TOPIC, RELEASES_URL, info_payload, release
 
 BASE = f"teamshalink/{DEVICE_ID}"
 SHOW_TOPIC = f"{BASE}/popup/show"
+UPDATE_TOPIC = f"{BASE}/popup/update"
 RESULT_TOPIC = f"{BASE}/popup/result"
 FEATURES = ["in_meeting", "toast", "toast_rich", "popup_image"]
+REFRESH_FEATURES = [*FEATURES, CAP_POPUP_REFRESH]
 SNAPSHOT = "custom_components.teams_ha_link.services.async_camera_snapshot"
 
 
@@ -131,6 +141,7 @@ def test_schema_defaults() -> None:
         "timeout": 15,
         "width": 640,
         "buttons": [],
+        "refresh": False,
     }
 
 
@@ -800,6 +811,326 @@ async def test_actions_need_an_app_that_knows_them(
     assert set(payload) == {"id", "image", "timeout", "width"}
 
 
+# --- A picture that refreshes (popup_refresh) -----------------------------------------
+
+
+POPUP = "custom_components.teams_ha_link.popup"
+LIVE = {"camera": "camera.front_door", "refresh": True}
+
+
+@pytest.fixture
+def fast() -> Any:
+    with (
+        patch(f"{POPUP}.REFRESH_INTERVAL", 0),
+        patch(f"{POPUP}.REFRESH_REST", 0.001),
+    ):
+        yield
+
+
+@pytest.fixture
+def pictures() -> Any:
+    """A camera that gives another picture every time."""
+    count = 0
+
+    async def picture(*_args: Any, **_kwargs: Any) -> bytes:
+        nonlocal count
+        count += 1
+        return b"picture %d" % count
+
+    mock = AsyncMock(side_effect=picture)
+    with patch(SNAPSHOT, mock):
+        yield mock
+
+
+def _updates(mqtt_mock: MqttMockHAClient) -> list[Any]:
+    return [
+        call
+        for call in mqtt_mock.async_publish.call_args_list
+        if call.args[0] == UPDATE_TOPIC
+    ]
+
+
+async def _until(check: Any) -> None:
+    async with asyncio.timeout(5):
+        while not check():
+            await asyncio.sleep(0.001)
+
+
+def _refreshing() -> int:
+    return sum(
+        task.get_name() == f"{DOMAIN} popup refresh" for task in asyncio.all_tasks()
+    )
+
+
+async def _assert_stopped(mqtt_mock: MqttMockHAClient, pictures: AsyncMock) -> None:
+    """No task is left, and nothing asks the camera or sends anything any more."""
+    await _until(lambda: _refreshing() == 0)
+    before = (len(_updates(mqtt_mock)), pictures.await_count)
+    await asyncio.sleep(0.03)
+    assert (len(_updates(mqtt_mock)), pictures.await_count) == before
+
+
+async def test_refresh_sends_newer_pictures_until_the_answer(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    task = _call(hass, {"device_id": device, **LIVE, "width": 1200})
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    # The request itself is the one an app without this feature knows too.
+    assert set(payload) == {"id", "image", "timeout", "width"}
+    await _until(lambda: len(_updates(mqtt_mock)) >= 3)
+    for number, call in enumerate(_updates(mqtt_mock)[:3], start=2):
+        assert json.loads(call.args[1]) == {
+            "id": payload["id"],
+            "image": base64.b64encode(b"picture %d" % number).decode(),
+        }
+        assert call.args[2:] == (0, False)  # QoS 0, never retained
+    assert pictures.await_args_list[1].kwargs == {
+        "max_side": REFRESH_MAX_SIDE,
+        "budget": REFRESH_BUDGET,
+    }
+    _answer(hass, payload["id"], "clicked")
+    assert (await task)["reason"] == "clicked"
+    await _assert_stopped(mqtt_mock, pictures)
+
+
+@pytest.mark.parametrize("end", ["answer", "deadline", "offline", "unload"])
+async def test_refresh_stops_without_a_waiting_script(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+    end: str,
+) -> None:
+    """Also when nobody asked for the answer, no task stays behind."""
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    await _call(hass, {"device_id": device, **LIVE, "timeout": 10}, response=False)
+    (payload,) = _payloads(mqtt_mock)
+    await _until(lambda: _updates(mqtt_mock))
+    assert _refreshing() == 1
+    if end == "answer":
+        _answer(hass, payload["id"], "timeout")
+    elif end == "deadline":
+        async_fire_time_changed(
+            hass, utcnow() + timedelta(seconds=10 + ANSWER_MARGIN + 1)
+        )
+    elif end == "offline":
+        async_fire_mqtt_message(hass, f"{BASE}/availability", "offline")
+    else:
+        assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    await _assert_stopped(mqtt_mock, pictures)
+
+
+async def test_a_newer_popup_stops_the_refresh_of_the_old_one(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    """At once: the app's "replaced" may take a while, or never come."""
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    await _call(hass, {"device_id": device, **LIVE}, response=False)
+    await _until(lambda: _updates(mqtt_mock))
+    await _call(hass, {"device_id": device, **LIVE}, response=False)
+    _, second = _payloads(mqtt_mock)
+    shown = next(
+        i
+        for i, call in enumerate(mqtt_mock.async_publish.call_args_list)
+        if call.args[0] == SHOW_TOPIC and json.loads(call.args[1]) == second
+    )
+
+    def later() -> list[str]:
+        return [
+            json.loads(call.args[1])["id"]
+            for call in mqtt_mock.async_publish.call_args_list[shown + 1 :]
+            if call.args[0] == UPDATE_TOPIC
+        ]
+
+    await _until(lambda: len(later()) >= 3)
+    assert set(later()) == {second["id"]}
+    assert _refreshing() == 1
+    # A popup without `refresh` stops it as well.
+    await _call(
+        hass, {"device_id": device, "camera": "camera.front_door"}, response=False
+    )
+    await _assert_stopped(mqtt_mock, pictures)
+
+
+async def test_refresh_never_piles_up_and_skips_the_same_picture(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    gate = asyncio.Event()
+    calls = 0
+
+    async def picture(*_args: Any, **_kwargs: Any) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await gate.wait()
+        return b"new" if calls >= 6 else b"same"
+
+    with patch(SNAPSHOT, side_effect=picture):
+        await _call(hass, {"device_id": device, **LIVE}, response=False)
+        await _until(lambda: calls == 2)
+        await asyncio.sleep(0.03)
+        # A slow camera: no second request next to it.
+        assert calls == 2
+        assert _updates(mqtt_mock) == []
+        gate.set()
+        await _until(lambda: calls >= 10)
+        (update,) = _updates(mqtt_mock)
+        assert json.loads(update.args[1])["image"] == base64.b64encode(b"new").decode()
+        assert await hass.config_entries.async_unload(pc_entry.entry_id)
+
+
+async def test_refresh_survives_some_failures_but_not_a_dead_camera(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    failure = HomeAssistantError("no image")
+    some = [failure] * (REFRESH_MAX_FAILURES - 1)
+    mock = AsyncMock(
+        side_effect=[b"1", *some, b"2", *some, b"3", *some, failure, b"never"]
+    )
+    with patch(SNAPSHOT, mock):
+        task = _call(hass, {"device_id": device, **LIVE})
+        (payload,) = await _wait_published(mqtt_mock, 1)
+        await _until(lambda: len(_updates(mqtt_mock)) == 2)
+        await _assert_stopped(mqtt_mock, mock)
+    assert len(_updates(mqtt_mock)) == 2
+    # The popup itself goes on and still has its answer.
+    _answer(hass, payload["id"], "clicked")
+    assert (await task)["reason"] == "clicked"
+
+
+async def test_a_popup_that_cannot_be_sent_leaves_the_open_one_refreshing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    await _call(hass, {"device_id": device, **LIVE}, response=False)
+    (first,) = _payloads(mqtt_mock)
+    publish = mqtt.async_publish
+
+    async def only_updates(hass: HomeAssistant, topic: str, *args: Any) -> None:
+        if topic == SHOW_TOPIC:
+            raise HomeAssistantError("down")
+        await publish(hass, topic, *args)
+
+    with patch(f"{POPUP}.mqtt.async_publish", side_effect=only_updates):
+        with pytest.raises(HomeAssistantError):
+            await _call(hass, {"device_id": device, **LIVE}, response=False)
+        assert _refreshing() == 1
+        before = len(_updates(mqtt_mock))
+        await _until(lambda: len(_updates(mqtt_mock)) > before + 1)
+    assert json.loads(_updates(mqtt_mock)[-1].args[1])["id"] == first["id"]
+    _answer(hass, first["id"], "timeout")
+    await _assert_stopped(mqtt_mock, pictures)
+
+
+async def test_a_newer_popup_during_a_slow_publish_keeps_one_refresh(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    """The older publish finishes last: only the newest popup refreshes."""
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    publish = mqtt.async_publish
+    gate = asyncio.Event()
+    shows: list[str] = []
+
+    async def slow_first(
+        hass: HomeAssistant, topic: str, payload: str, *args: Any
+    ) -> None:
+        if topic == SHOW_TOPIC:
+            shows.append(json.loads(payload)["id"])
+            if len(shows) == 1:
+                await gate.wait()
+        await publish(hass, topic, payload, *args)
+
+    with patch(f"{POPUP}.mqtt.async_publish", side_effect=slow_first):
+        first = _call(hass, {"device_id": device, **LIVE}, response=False)
+        await _until(lambda: len(shows) == 1)
+        await _call(hass, {"device_id": device, **LIVE}, response=False)
+        gate.set()
+        await first
+        await _until(lambda: len(_updates(mqtt_mock)) >= 3)
+        assert _refreshing() == 1
+    assert {json.loads(c.args[1])["id"] for c in _updates(mqtt_mock)} == {shows[1]}
+    assert await hass.config_entries.async_unload(pc_entry.entry_id)
+    await _assert_stopped(mqtt_mock, pictures)
+
+
+async def test_refresh_does_not_start_when_the_popup_cannot_be_sent(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, REFRESH_FEATURES)
+    with (
+        patch(f"{POPUP}.mqtt.async_publish", side_effect=HomeAssistantError("down")),
+        pytest.raises(HomeAssistantError),
+    ):
+        await _call(hass, {"device_id": device, **LIVE}, response=False)
+    assert _refreshing() == 0
+
+
+async def test_refresh_is_off_by_default_and_needs_an_app_that_knows_it(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, {"device_id": device, **LIVE}, response=False)
+    assert err.value.translation_key == "popup_refresh_unsupported"
+    pictures.assert_not_awaited()
+    await _call(
+        hass, {"device_id": device, "camera": "camera.front_door"}, response=False
+    )
+    assert len(_payloads(mqtt_mock)) == 1
+    await _assert_stopped(mqtt_mock, pictures)
+    assert _updates(mqtt_mock) == []
+
+
+def test_refresh_pictures_are_small() -> None:
+    assert refresh_max_side(400) == 800
+    assert refresh_max_side(640) == refresh_max_side(1600) == REFRESH_MAX_SIDE
+    payload = update_payload("a" * 64, b"x" * REFRESH_BUDGET)
+    assert len(payload) < MAX_UPDATE_PAYLOAD
+
+
 # --- services.yaml and translations ------------------------------------------------
 
 
@@ -824,6 +1155,7 @@ async def test_services_yaml_and_translations(
         "width",
         "path",
         "buttons",
+        "refresh",
     }
     button_fields = fields["buttons"]["selector"]["object"]["fields"]
     assert set(button_fields) == {"title", "id", "confirm", "path"}
@@ -839,6 +1171,7 @@ async def test_services_yaml_and_translations(
     keys = {
         "popup_image_unsupported",
         "popup_actions_unsupported",
+        "popup_refresh_unsupported",
         "popup_no_image",
         "popup_too_large",
         "too_many_popups",
