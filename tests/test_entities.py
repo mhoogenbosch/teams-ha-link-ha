@@ -23,6 +23,7 @@ from custom_components.teams_ha_link.const import (
 from custom_components.teams_ha_link.entities import (
     APP_ENTITIES,
     MAX_ATTRIBUTES_PAYLOAD,
+    MAX_DISPLAYS,
     MAX_IDLE_MINUTES,
     parse_audio_attributes,
     parse_bounded_number,
@@ -371,6 +372,54 @@ async def test_idle_minutes(
     assert hass.states.get(in_meeting).state == STATE_ON
 
 
+async def test_displays_and_power(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    owned_entry: MockConfigEntry,
+) -> None:
+    """App #6: only for an app that lists them; what the PC cannot read is unknown."""
+    await _setup(hass, owned_entry, aioclient_mock, ["in_meeting"])
+    keys = {
+        "display_count": "sensor",
+        "docked": "binary_sensor",
+        "on_ac_power": "binary_sensor",
+    }
+    for key, platform in keys.items():
+        assert _entity_id(hass, platform, key) is None
+    async_fire_mqtt_message(
+        hass, INFO_TOPIC, info_payload(features=["in_meeting", *keys])
+    )
+    await hass.async_block_till_done()
+    ids = {key: _entity_id(hass, platform, key) for key, platform in keys.items()}
+
+    def states() -> list[str]:
+        return [hass.states.get(ids[key]).state for key in keys]
+
+    async def fire(*payloads: str) -> None:
+        for key, payload in zip(keys, payloads, strict=True):
+            _fire(hass, f"{key}/state", payload)
+        await hass.async_block_till_done()
+
+    power = hass.states.get(ids["on_ac_power"]).attributes
+    assert power["device_class"] == "plug"
+    count = hass.states.get(ids["display_count"]).attributes
+    assert count["state_class"] == "measurement"
+    assert "unit_of_measurement" not in count
+
+    _fire(hass, "availability", "online")
+    await fire("2", "ON", "ON")
+    assert states() == ["2", "on", "on"]
+    # A PC without a display is a real 0.
+    await fire("0", "OFF", "OFF")
+    assert states() == ["0", "off", "off"]
+    await fire("None", "None", "None")
+    assert states() == [STATE_UNKNOWN] * 3
+    await fire("2", "ON", "ON")
+    await fire(str(MAX_DISPLAYS + 1), "yes", "1")
+    assert states() == [STATE_UNKNOWN] * 3
+
+
 async def test_screen_sharing(
     hass: HomeAssistant,
     mqtt_mock: MqttMockHAClient,
@@ -667,7 +716,7 @@ async def test_empty_toast_is_refused(
 # The app's discovery table, copied literally from `app/src/core/discovery.rs` of
 # mhoogenbosch/teams-ha-link at commit faa07f6 (main, 21-12-2026), plus `audio_output`
 # from app PR #106 (#4), `idle_minutes` from app PR #108 (#5) and `screen_sharing` from
-# app PR #109 (#3): ENTITIES, the helpers bs/minutes/count, enum_options and
+# app PR #109 (#3), and `display_count`, `docked` and `on_ac_power` (#6): ENTITIES, the helpers bs/minutes/count, enum_options and
 # config_payload. Columns: platform, icon,
 # device_class, state_class, unit, entity_category, options (in order), json_attributes,
 # command topic suffix. Update it together with the app.
@@ -769,6 +818,28 @@ APP_DISCOVERY = {
     "screen_sharing": (
         "binary_sensor",
         "mdi:monitor-share",
+        None,
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "on_ac_power": (
+        "binary_sensor",
+        "mdi:power-plug",
+        "plug",
+        None,
+        None,
+        None,
+        None,
+        False,
+        None,
+    ),
+    "docked": (
+        "binary_sensor",
+        "mdi:monitor",
         None,
         None,
         None,
@@ -886,6 +957,17 @@ APP_DISCOVERY = {
         "duration",
         _M,
         "min",
+        None,
+        None,
+        False,
+        None,
+    ),
+    "display_count": (
+        "sensor",
+        "mdi:monitor-multiple",
+        None,
+        _M,
+        None,
         None,
         None,
         False,

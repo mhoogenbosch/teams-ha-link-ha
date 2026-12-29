@@ -58,6 +58,8 @@ ATTR_DEVICE_NAME: Final = "device_name"
 # them from the 32-bit Windows tick count, which wraps after about 49.7 days, and reads the
 # last minute before the wrap as 0 (app `core/idle.rs`): it never sends more than 71581.
 MAX_IDLE_MINUTES: Final = (2**32 - 1 - 60_000) // 60_000
+# Active displays of a PC (app #6). Far above any real desk; more is nonsense.
+MAX_DISPLAYS: Final = 64
 
 _DIGITS_RE = re.compile(r"[0-9]{1,16}")
 # What the app's sanitizer never leaves in a device name (app `core/audiooutput.rs`):
@@ -130,8 +132,12 @@ def _minutes(
     )
 
 
-def _count(key: str, state_class: str | None) -> AppEntity:
-    return AppEntity(key, Platform.SENSOR, KIND_NUMBER, state_class=state_class)
+def _count(
+    key: str, state_class: str | None, *, maximum: int | None = None
+) -> AppEntity:
+    return AppEntity(
+        key, Platform.SENSOR, KIND_NUMBER, state_class=state_class, maximum=maximum
+    )
 
 
 _TI = "total_increasing"
@@ -148,6 +154,9 @@ APP_ENTITIES: Final[tuple[AppEntity, ...]] = (
     # You share your screen in Teams (app #3). No device class fits; the user can turn
     # the detection off in the app.
     _binary("screen_sharing", optional=True),
+    # Mains power, and an external display on a cable (app #6).
+    _binary("on_ac_power", "plug"),
+    _binary("docked"),
     AppEntity(
         "presence",
         Platform.SENSOR,
@@ -175,6 +184,8 @@ APP_ENTITIES: Final[tuple[AppEntity, ...]] = (
         attributes=True,
     ),
     _minutes("idle_minutes", _MEASUREMENT, maximum=MAX_IDLE_MINUTES, optional=True),
+    # Active displays (app #6).
+    _count("display_count", _MEASUREMENT, maximum=MAX_DISPLAYS),
     AppEntity(
         "teams_log_health",
         Platform.SENSOR,

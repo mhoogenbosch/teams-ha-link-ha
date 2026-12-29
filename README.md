@@ -50,6 +50,7 @@ Does the PC already have entities from MQTT discovery? Read
 | [Audio output](docs/sensors.md#audio-output) | Whether calls play on a headset or on speakers | 0.3.2 |
 | [Idle minutes](docs/sensors.md#idle-minutes) | Minutes since the last keyboard, mouse, touch or pen input | 0.3.2 |
 | [Screen sharing](docs/sensors.md#screen-sharing) | On while you share your screen in Teams; the app then holds toasts back | 0.3.2 |
+| [Displays and power](docs/sensors.md#displays-and-power) | How many displays are active, whether an external one is connected, and mains power or battery | newer than 0.4.0 |
 | [Statistics per hour](docs/sensors.md#statistics-per-hour) | Meeting minutes and meetings at the hour they took place, also for days the PC was away | 0.2.0 |
 | [Toast](docs/toast.md) | `teams_ha_link.send_toast`: a notification with a camera picture and up to three buttons, which returns the clicked button | 0.2.0 |
 | [Camera popup](docs/camera-popup.md) | `teams_ha_link.show_popup`: a large camera picture in the corner of the screen, without taking the focus, with up to three buttons, a page to open, and a picture that can refresh every second | 0.3.2, buttons, page and refresh: newer than 0.4.0 |
@@ -211,6 +212,8 @@ topics.
   diagnostics remove.
 - *Idle minutes* is only a number of minutes since the last input: no keys, no hooks. Its
   history does show when someone is active at the PC.
+- *Displays*, *External display* and *On AC power* are only a number and two on/off values: no
+  names, serial numbers or resolutions. Their history can show when a laptop was at a desk.
 - *Screen sharing* is only on, off or unknown: the app reads a button label in Teams, never
   the screen.
 - Camera pictures for a toast or popup are sent by Home Assistant over your broker; the app

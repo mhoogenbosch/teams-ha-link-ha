@@ -2,7 +2,9 @@
 
 [← Back to the README](../README.md)
 
-The three sensors need app 0.3.2 or newer; with an older app they are not created. The
+Audio output, Idle minutes and Screen sharing need app 0.3.2 or newer, and
+[Displays and power](#displays-and-power) an app newer than 0.4.0; with an older app they
+are not created. The
 [statistics per hour](#statistics-per-hour) need app 0.2.0 or newer.
 
 ## Audio output
@@ -200,6 +202,57 @@ actions:
 
 There is no `not_from` on purpose: the change from `unknown` to `on` (the app starts while
 you share) must still turn the lamp orange.
+
+## Displays and power
+
+With an app that announces them (newer than 0.4.0), the PC gets three entities:
+
+| Entity | Dutch name | Meaning |
+|---|---|---|
+| Sensor **Displays** (`display_count`) | *Beeldschermen* | How many displays show a picture, the built-in one included. The same picture on two displays counts as two |
+| Binary sensor **External display** (`docked`) | *Extern beeldscherm* | At least one of them is an external display on a cable (HDMI, DisplayPort, USB-C, a dock or a USB display adapter) |
+| Binary sensor **On AC power** (`on_ac_power`) | *Op netstroom* | Mains power (on) or battery (off) |
+
+- A display that is connected but not used (Windows set to *PC screen only*) does not count. A
+  wireless display (Miracast) and a virtual display count as a display, but are not an
+  external display here.
+- A desktop PC has no battery, so *On AC power* is on. Every monitor on it is external.
+- When displays go to sleep, some drop their connection and then do not count until they
+  wake up.
+- *Displays* and *External display* are unknown when Windows does not let the app look; over
+  Remote Desktop that can happen. While the PC is locked they keep their last value instead,
+  so locking at your desk does not look like leaving it.
+- A change shows after about 5 seconds, because a dock switches displays one by one and the
+  power can come and go for a moment; for the displays up to about 20 seconds at worst.
+- Privacy: only a number and on or off, never a name, serial number or resolution. Together
+  with the home network, the history can show when someone was at the desk.
+- With an older app they are not created.
+
+### Desk light on when the laptop is docked
+
+"Docked" here is an external display and mains power together, so a laptop on a projector
+with its own battery does not count. Change the entity ids to your own.
+
+```yaml
+alias: Desk light follows the dock
+mode: restart
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.office_pc_external_display
+      - binary_sensor.office_pc_on_ac_power
+    to: "on"
+conditions:
+  - condition: state
+    entity_id:
+      - binary_sensor.office_pc_external_display
+      - binary_sensor.office_pc_on_ac_power
+    state: "on"
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.desk_lamp
+```
 
 ## Statistics per hour
 

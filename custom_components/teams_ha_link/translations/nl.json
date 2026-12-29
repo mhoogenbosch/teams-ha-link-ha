@@ -95,6 +95,12 @@
       },
       "screen_sharing": {
         "name": "Scherm delen"
+      },
+      "on_ac_power": {
+        "name": "Op netstroom"
+      },
+      "docked": {
+        "name": "Extern beeldscherm"
       }
     },
     "update": {
@@ -185,6 +191,9 @@
       },
       "idle_minutes": {
         "name": "Inactieve minuten"
+      },
+      "display_count": {
+        "name": "Beeldschermen"
       },
       "teams_log_health": {
         "name": "Status Teams-log",

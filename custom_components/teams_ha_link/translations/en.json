@@ -95,6 +95,12 @@
       },
       "screen_sharing": {
         "name": "Screen sharing"
+      },
+      "on_ac_power": {
+        "name": "On AC power"
+      },
+      "docked": {
+        "name": "External display"
       }
     },
     "update": {
@@ -185,6 +191,9 @@
       },
       "idle_minutes": {
         "name": "Idle minutes"
+      },
+      "display_count": {
+        "name": "Displays"
       },
       "teams_log_health": {
         "name": "Teams log health",
