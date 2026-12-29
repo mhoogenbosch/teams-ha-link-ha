@@ -32,6 +32,7 @@ from homeassistant.util import slugify
 from .const import CONF_DEVICE_ID, CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_PERSON
 from .helpers import app_device_id_for_ha_device
 from .popup import (
+    CAP_POPUP_ACTIONS,
     CAP_POPUP_IMAGE,
     DEFAULT_TIMEOUT as POPUP_DEFAULT_TIMEOUT,
     DEFAULT_WIDTH,
@@ -40,8 +41,10 @@ from .popup import (
     MAX_WIDTH,
     MIN_TIMEOUT as POPUP_MIN_TIMEOUT,
     MIN_WIDTH,
+    PopupButton,
     Popups,
     image_max_side,
+    valid_path,
 )
 from .toast import (
     BUTTON_ID_RE,
@@ -67,9 +70,11 @@ ATTR_CAMERA: Final = "camera"
 ATTR_BUTTONS: Final = "buttons"
 ATTR_TIMEOUT: Final = "timeout"
 ATTR_WIDTH: Final = "width"
+ATTR_PATH: Final = "path"
+ATTR_CONFIRM: Final = "confirm"
 
 
-def _button(value: Any) -> dict[str, str]:
+def _button(value: Any, schema: vol.Schema | None = None) -> dict[str, Any]:
     """Accept a button as a plain title, or as `{"title", "id"?}`.
 
     An empty, blank or null id counts as no id: the id is then made from the title. The
@@ -81,7 +86,23 @@ def _button(value: Any) -> dict[str, str]:
         button_id = value["id"]
         if button_id is None or (isinstance(button_id, str) and not button_id.strip()):
             value = {k: v for k, v in value.items() if k != "id"}
-    return _BUTTON_SCHEMA(value)
+    return (schema or _BUTTON_SCHEMA)(value)
+
+
+def _popup_button(value: Any) -> dict[str, Any]:
+    """Accept a button of a popup: like a toast's, with `confirm` and `path`."""
+    return _button(value, _POPUP_BUTTON_SCHEMA)
+
+
+def _path(value: Any) -> str | None:
+    """Accept the path of a Home Assistant page; empty or null means none."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str) or not valid_path(value):
+        raise vol.Invalid(
+            "a page is a path in Home Assistant such as /lovelace/door, not an address"
+        )
+    return value
 
 
 def _button_title(value: Any) -> str:
@@ -115,6 +136,12 @@ def _camera(value: Any) -> str | None:
 _BUTTON_SCHEMA = vol.Schema(
     {vol.Required("title"): _button_title, vol.Optional("id"): _button_id}
 )
+_POPUP_BUTTON_SCHEMA = _BUTTON_SCHEMA.extend(
+    {
+        vol.Optional(ATTR_CONFIRM, default=False): cv.boolean,
+        vol.Optional(ATTR_PATH): _path,
+    }
+)
 
 SEND_TOAST_SCHEMA: Final = vol.Schema(
     {
@@ -144,11 +171,15 @@ SHOW_POPUP_SCHEMA: Final = vol.Schema(
         vol.Optional(ATTR_WIDTH, default=DEFAULT_WIDTH): vol.All(
             vol.Coerce(int), vol.Range(min=MIN_WIDTH, max=MAX_WIDTH)
         ),
+        vol.Optional(ATTR_PATH): _path,
+        vol.Optional(ATTR_BUTTONS, default=list): vol.All(
+            cv.ensure_list, vol.Length(max=MAX_BUTTONS), [_popup_button]
+        ),
     }
 )
 
 
-def toast_buttons(raw: list[dict[str, str]]) -> list[ToastButton]:
+def toast_buttons(raw: list[dict[str, Any]]) -> list[ToastButton]:
     """Return the buttons with an id each: the given one, else made from the title.
 
     "Open door" becomes `open_door`; a title without letters or digits becomes
@@ -215,10 +246,17 @@ def _toasts_for_device(
 
 
 def _popups_for_device(
-    hass: HomeAssistant, ha_device_id: str, *, before: Popups | None = None
+    hass: HomeAssistant,
+    ha_device_id: str,
+    *,
+    actions: bool = False,
+    before: Popups | None = None,
 ) -> tuple[str, Popups]:
-    """Return the PC's title and its camera popups, or raise a translated error."""
-    return _listener_for_device(
+    """Return the PC's title and its camera popups, or raise a translated error.
+
+    `actions`: the popup has buttons or a page, which an older app would refuse.
+    """
+    found = _listener_for_device(
         hass,
         ha_device_id,
         attr="popups",
@@ -226,6 +264,16 @@ def _popups_for_device(
         unsupported_key="popup_image_unsupported",
         before=before,
     )
+    if actions:
+        found = _listener_for_device(
+            hass,
+            ha_device_id,
+            attr="popups",
+            capability=CAP_POPUP_ACTIONS,
+            unsupported_key="popup_actions_unsupported",
+            before=before,
+        )
+    return found
 
 
 def _listener_for_device[T: (RichToasts, Popups)](
@@ -351,7 +399,14 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
     hass = call.hass
     camera: str = call.data[ATTR_CAMERA]
     width: int = call.data[ATTR_WIDTH]
-    title, popups = _popups_for_device(hass, call.data[ATTR_DEVICE_ID])
+    path: str | None = call.data.get(ATTR_PATH)
+    raw_buttons = call.data[ATTR_BUTTONS]
+    buttons = [
+        PopupButton(made.id, made.title, raw[ATTR_CONFIRM], raw.get(ATTR_PATH))
+        for made, raw in zip(toast_buttons(raw_buttons), raw_buttons, strict=True)
+    ]
+    actions = bool(buttons) or path is not None
+    title, popups = _popups_for_device(hass, call.data[ATTR_DEVICE_ID], actions=actions)
     if not mqtt.is_connected(hass):
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="mqtt_not_connected"
@@ -375,10 +430,17 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
         ) from err
     # The entry may have been unloaded or reloaded during the snapshot: look the PC up
     # again, so the popup goes through the listener that is loaded now.
-    title, popups = _popups_for_device(hass, call.data[ATTR_DEVICE_ID], before=popups)
+    title, popups = _popups_for_device(
+        hass, call.data[ATTR_DEVICE_ID], actions=actions, before=popups
+    )
 
     future = await popups.async_send(
-        call.data.get(ATTR_TITLE), image, call.data[ATTR_TIMEOUT], width
+        call.data.get(ATTR_TITLE),
+        image,
+        call.data[ATTR_TIMEOUT],
+        width,
+        path=path,
+        buttons=buttons,
     )
     # The picture is in the published payload now; do not keep it while waiting.
     del image

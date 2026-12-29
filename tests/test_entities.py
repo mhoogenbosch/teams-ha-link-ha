@@ -1070,6 +1070,7 @@ def test_every_capability_of_the_app_is_known() -> None:
         "ha_discovery_setting",
         "meeting",
         "popup_image",
+        "popup_actions",
         "update_install",
     )
     assert unknown_features(app_capabilities) == []

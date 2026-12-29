@@ -26,13 +26,17 @@ import voluptuous as vol
 from custom_components.teams_ha_link.const import DOMAIN
 from custom_components.teams_ha_link.popup import (
     ANSWER_MARGIN,
+    CAP_POPUP_ACTIONS,
     EVENT_POPUP_RESULT,
     IMAGE_BUDGET,
+    MAX_PATH,
     MAX_PENDING_POPUPS,
     MAX_POPUP_PAYLOAD,
+    PopupButton,
     PopupTooLargeError,
     image_max_side,
     popup_payload,
+    valid_path,
 )
 from custom_components.teams_ha_link.services import SHOW_POPUP_SCHEMA
 from custom_components.teams_ha_link.toast import shrink_image
@@ -126,6 +130,7 @@ def test_schema_defaults() -> None:
         "camera": "camera.x",
         "timeout": 15,
         "width": 640,
+        "buttons": [],
     }
 
 
@@ -583,6 +588,200 @@ async def test_stopping_the_script_keeps_the_popup(
     assert [e.data["reason"] for e in events] == ["clicked"]
 
 
+# --- Buttons and pages (popup_actions) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/lovelace/0",
+        "/dashboard-door/front_door",
+        "/lovelace/door?more-info-entity-id=camera.front_door",
+        "/lovelace/door?a=1&b=2#pop-up",
+        "/lovelace/door#pop-up-door",
+        "/lovelace/",
+        "/authors/list",
+        "/" + "a" * (MAX_PATH - 1),
+    ],
+)
+def test_paths_the_app_opens(path: str) -> None:
+    assert valid_path(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "",
+        "lovelace",
+        "//other.example",
+        "/lovelace//other.example",
+        "/\\other.example",
+        "https://other.example/",
+        "file:///C:/folder/file.txt",
+        "@other.example/",
+        "/@other.example",
+        "/..",
+        "/lovelace/../auth/authorize",
+        "/lovelace/.",
+        "/%2f%2fother.example",
+        "/lovelace/a b",
+        '/lovelace"x',
+        "/lovelace\n",
+        "/lovelace\t",
+        "/lovelace/\u00e9",
+        "/lovelace?a?b",
+        "/lovelace#a#b",
+        "/auth/authorize?client_id=https://other.example",
+        "/AUTH",
+        "/auth?x",
+        "/api/webhook/abc",
+        "/_my_redirect/blueprint_import",
+        "/lovelace?AUTH_CALLBACK=1",
+        "/" + "a" * MAX_PATH,
+    ],
+)
+def test_paths_that_are_refused(path: str) -> None:
+    assert not valid_path(path)
+    call = {"device_id": "d", "camera": "camera.x"}
+    if path:
+        for extra in ({"path": path}, {"buttons": [{"title": "A", "path": path}]}):
+            with pytest.raises(vol.Invalid):
+                SHOW_POPUP_SCHEMA({**call, **extra})
+
+
+def test_payload_with_actions() -> None:
+    data = json.loads(
+        popup_payload(
+            "x",
+            title=None,
+            image=b"j",
+            timeout=15,
+            width=640,
+            path="/lovelace/door",
+            buttons=[
+                PopupButton("talk", "Talk", path="/lovelace/talk"),
+                PopupButton("open", "Open", confirm=True),
+            ],
+        )
+    )
+    assert data["path"] == "/lovelace/door"
+    assert data["buttons"] == [
+        {"id": "talk", "title": "Talk", "path": "/lovelace/talk"},
+        {"id": "open", "title": "Open", "confirm": True},
+    ]
+
+
+def test_schema_of_buttons() -> None:
+    data = SHOW_POPUP_SCHEMA(
+        {
+            "device_id": "d",
+            "camera": "camera.x",
+            "path": "",
+            "buttons": ["Talk", {"title": "Open", "id": "", "confirm": "true"}],
+        }
+    )
+    assert data["path"] is None
+    assert data["buttons"] == [
+        {"title": "Talk", "confirm": False},
+        {"title": "Open", "confirm": True},
+    ]
+    for bad in (
+        ["a", "b", "c", "d"],
+        [{"id": "a"}],
+        [{"title": "A", "id": "A B"}],
+        [{"title": "A", "url": "/x"}],
+        [{"title": "A", "confirm": "perhaps"}],
+    ):
+        with pytest.raises(vol.Invalid):
+            SHOW_POPUP_SCHEMA({"device_id": "d", "camera": "camera.x", "buttons": bad})
+
+
+ACTIONS = {
+    "path": "/lovelace/door",
+    "buttons": [
+        {"title": "Talk", "path": "/lovelace/talk"},
+        {"title": "Open the door", "id": "open", "confirm": True},
+    ],
+}
+
+
+async def test_a_button_is_in_the_answer(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+) -> None:
+    device = await _setup(
+        hass, pc_entry, aioclient_mock, [*FEATURES, CAP_POPUP_ACTIONS]
+    )
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    data = {"device_id": device, "camera": "camera.front_door", **ACTIONS}
+    task = _call(hass, data)
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    assert payload["path"] == "/lovelace/door"
+    assert payload["buttons"] == [
+        {"id": "talk", "title": "Talk", "path": "/lovelace/talk"},
+        {"id": "open", "title": "Open the door", "confirm": True},
+    ]
+    # Not one of its buttons, or a button with a reason that cannot have one.
+    for button, reason in (("other", "clicked"), ("open", "timeout")):
+        async_fire_mqtt_message(
+            hass,
+            RESULT_TOPIC,
+            json.dumps({"id": payload["id"], "button": button, "reason": reason}),
+        )
+    await asyncio.sleep(0)
+    assert not task.done()
+    async_fire_mqtt_message(
+        hass,
+        RESULT_TOPIC,
+        json.dumps({"id": payload["id"], "button": "open", "reason": "clicked"}),
+    )
+    want = {"id": payload["id"], "button": "open", "reason": "clicked"}
+    assert await task == want
+    await hass.async_block_till_done()
+    assert [e.data for e in events] == [{"device_id": device, **want}]
+
+    # A popup with buttons that ends without one says so.
+    task = _call(hass, data)
+    payload = (await _wait_published(mqtt_mock, 2))[1]
+    _answer(hass, payload["id"], "timeout")
+    assert await task == {"id": payload["id"], "button": None, "reason": "timeout"}
+
+
+@pytest.mark.parametrize(
+    "extra", [{"path": "/lovelace/door"}, {"buttons": ["Talk"]}, ACTIONS]
+)
+async def test_actions_need_an_app_that_knows_them(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+    extra: dict[str, Any],
+) -> None:
+    """An older app refuses the new fields; without them it works as before."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    data = {"device_id": device, "camera": "camera.front_door"}
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, "show_popup", {**data, **extra}, blocking=True
+        )
+    assert err.value.translation_key == "popup_actions_unsupported"
+    snapshot.assert_not_awaited()
+    assert _payloads(mqtt_mock) == []
+    await hass.services.async_call(
+        DOMAIN,
+        "show_popup",
+        {**data, "path": None, "buttons": []},
+        blocking=True,
+    )
+    (payload,) = _payloads(mqtt_mock)
+    assert set(payload) == {"id", "image", "timeout", "width"}
+
+
 # --- services.yaml and translations ------------------------------------------------
 
 
@@ -599,7 +798,17 @@ async def test_services_yaml_and_translations(
     )
     root = Path(__file__).parent.parent / "custom_components" / DOMAIN
     fields = load_yaml_dict(str(root / "services.yaml"))["show_popup"]["fields"]
-    assert set(fields) == {"device_id", "title", "camera", "timeout", "width"}
+    assert set(fields) == {
+        "device_id",
+        "title",
+        "camera",
+        "timeout",
+        "width",
+        "path",
+        "buttons",
+    }
+    button_fields = fields["buttons"]["selector"]["object"]["fields"]
+    assert set(button_fields) == {"title", "id", "confirm", "path"}
     for field in fields.values():
         selector.validate_selector(field["selector"])
     assert fields["width"]["default"] == 640
@@ -611,6 +820,7 @@ async def test_services_yaml_and_translations(
 
     keys = {
         "popup_image_unsupported",
+        "popup_actions_unsupported",
         "popup_no_image",
         "popup_too_large",
         "too_many_popups",
@@ -628,3 +838,5 @@ async def test_services_yaml_and_translations(
         assert set(service["fields"]) == set(fields)
         assert all(f["name"] and f["description"] for f in service["fields"].values())
         assert keys <= set(strings["exceptions"])
+        labels = strings["selector"]["popup_buttons"]["fields"]
+        assert set(labels) == set(button_fields)
