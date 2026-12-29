@@ -19,6 +19,7 @@ one that is offline, the action stops with a clear error instead of sending.
 | `width` | optional | Width of the picture in pixels at 100 % display scale, 240-1600, default 640; the height follows from the picture. At 150 % scale 640 becomes 960 screen pixels. The app always keeps the popup within 90 % of the width and height of the main screen's work area (a value larger than the screen gives the largest popup that fits), and enlarges a small picture at most twice: beyond that it only gets blurrier. A value outside 240-1600 is refused. |
 | `path` | optional | The Home Assistant page a click on the picture opens in the PC's browser, such as `/lovelace/door`. See [Buttons and pages](#buttons-and-pages). |
 | `buttons` | optional | Up to three buttons below the picture. See [Buttons and pages](#buttons-and-pages). |
+| `refresh` | optional | `true`: a new picture about every second while the popup is open. Default `false`. See [A picture that refreshes](#a-picture-that-refreshes). |
 
 **The answer.** Called with `response_variable`, the action waits for the popup to end and
 returns `{"id", "reason"}`, and for a popup with buttons `{"id", "button", "reason"}`. The
@@ -34,6 +35,30 @@ waits does not end the popup.
 | `suppressed` | Not shown, or taken away: you share your screen in Teams (as far as the app can see that: best effort), the PC is locked or another user is signed in, a Focus session is on, a full-screen app or game runs (also a slide show or a full-screen video), presentation mode is on, or you are in a call and turned **Show camera popups** off in the app (page **Notifications**, *During a call*). A packaged app in a window (Settings, the new Teams) or an open Start menu does not count; Do not disturb turned on by hand without a Focus session is not seen. Also: the app's limits reached, the picture could not be read in time, the app quit, or Windows refused the window. The app never queues a popup for later: an old doorbell picture has no use; see the toast fallback below. |
 | `invalid` | The app refused the request. |
 | `no_answer` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 20 seconds: the timeout starts once the popup is on the screen, after the app has read the picture (at most 10 seconds) and, during a call, looked at Teams again (at most 3 seconds). |
+
+## A picture that refreshes
+
+With `refresh: true` Home Assistant takes a new picture of the camera about every second and
+sends it to the popup that is open. This is a slow slide show, not video, and it has no
+sound: use a [page](#buttons-and-pages) with a camera card to really watch or talk. It needs
+an app that announces `popup_refresh` (newer than 0.4.0); with an older app the action stops
+with a clear error.
+
+- A new picture changes only the picture: the size of the popup, its timeout, and a button
+  that waits for its second click stay as they are.
+- The pictures come one at a time. A camera that needs three seconds for a snapshot gives a
+  picture every three seconds; nothing waits in a queue, and a picture that is the same as
+  the last one is not sent.
+- A picture that fails is skipped and the last good one stays. After five failures in a row
+  Home Assistant stops trying for this popup.
+- It stops as soon as the popup has its answer or its time is over, the PC goes offline, you
+  send that PC a newer popup, or the integration is reloaded. That does not depend on
+  `response_variable`.
+- **What it costs.** Every picture is a JPEG of at most 1280 px and 192 KiB, so at most about
+  260 KB per second over the broker, plus a snapshot from the camera and shrinking it in Home
+  Assistant. With a `timeout` of 20 seconds that is about 5 MB per popup at most. Some cameras,
+  such as battery cameras, do not like a request every second: leave it off for those.
+- A popup wider than 1280 screen pixels gets a little less sharp from the second picture on.
 
 ## Buttons and pages
 

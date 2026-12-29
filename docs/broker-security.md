@@ -63,7 +63,11 @@ If you cannot meet these points, do not let a toast answer unlock anything.
 a picture of their choice on the PC (at most one at a time, within the app's rate limits).
 Whoever can write `teamshalink/my_pc/popup/result` can make the action return a wrong
 reason. The ACL above already limits these topics to Home Assistant and the PC's own user;
-the points under toast answers apply here too.
+the points under toast answers apply here too. With
+[refresh](camera-popup.md#a-picture-that-refreshes) the newer pictures go over
+`teamshalink/my_pc/popup/update`, which the same ACL lines cover: whoever can read it sees
+about a picture per second while a popup is open, and whoever knows the id of the open popup
+can change its picture, not its text or its buttons.
 
 With [buttons](camera-popup.md#buttons-and-pages) that matters more: whoever can read
 `popup/show` and write `popup/result` can answer "clicked *Open door*" without anybody at

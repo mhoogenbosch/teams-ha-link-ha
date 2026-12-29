@@ -407,6 +407,9 @@
     "popup_actions_unsupported": {
       "message": "{pc} kan geen knoppen in een camerapopup tonen en er geen pagina mee openen: de app is ouder dan de eerste versie met deze functie, of Home Assistant heeft sinds de start niets van de app gehoord."
     },
+    "popup_refresh_unsupported": {
+      "message": "{pc} kan de foto van een camerapopup niet verversen: de app is ouder dan de eerste versie met deze functie, of Home Assistant heeft sinds de start niets van de app gehoord."
+    },
     "popup_no_image": {
       "message": "Geen bruikbare foto van {camera}, dus er is geen popup naar {pc} gestuurd."
     },
@@ -487,6 +490,10 @@
         "buttons": {
           "name": "Knoppen",
           "description": "Tot drie knoppen onder de foto, elk met een titel, een ID naar keuze (a-z, 0-9 en _; zonder ID wordt die van de titel gemaakt), naar keuze een tweede klik als bevestiging, en naar keuze een pagina die ermee opent. Het ID van de aangeklikte knop staat in het antwoord. Laat een knop alleen een deur of slot openen met een actieve ACL op de broker en met bevestiging aan."
+        },
+        "refresh": {
+          "name": "Foto verversen",
+          "description": "Stuur ongeveer elke seconde een nieuwe foto zolang de popup open is: een trage diavoorstelling, geen video, en zonder geluid. Dit vraagt meer van de camera, Home Assistant en de broker (tot ongeveer 260 kB per seconde), en een app met deze functie. Geeft de camera geen foto, dan blijft de laatste staan."
         }
       }
     }

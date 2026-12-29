@@ -1071,6 +1071,7 @@ def test_every_capability_of_the_app_is_known() -> None:
         "meeting",
         "popup_image",
         "popup_actions",
+        "popup_refresh",
         "update_install",
     )
     assert unknown_features(app_capabilities) == []
