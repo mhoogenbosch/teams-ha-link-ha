@@ -81,3 +81,29 @@ show_popup:
           step: 10
           unit_of_measurement: px
           mode: box
+    path:
+      example: "/lovelace/door"
+      selector:
+        text:
+    buttons:
+      example: '[{"title": "Talk", "path": "/lovelace/door"}, {"title": "Open door", "confirm": true}]'
+      selector:
+        object:
+          multiple: true
+          label_field: title
+          description_field: id
+          translation_key: popup_buttons
+          fields:
+            title:
+              required: true
+              selector:
+                text:
+            id:
+              selector:
+                text:
+            confirm:
+              selector:
+                boolean:
+            path:
+              selector:
+                text:

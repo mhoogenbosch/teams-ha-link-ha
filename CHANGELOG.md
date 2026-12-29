@@ -2,6 +2,21 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+- **New: buttons in the camera popup, and a click that opens a Home Assistant page.** The
+  action *Show camera popup* takes up to three buttons, each with an optional second click to
+  confirm and an optional page; a click on the picture can open a page too. The answer says
+  which button was clicked. Only the path of a page is sent; the PC's user sets the address
+  in the app. Needs an app that announces `popup_actions`; without the new fields nothing
+  changes.
+  *NL: **Nieuw: knoppen in de camerapopup, en een klik die een pagina van Home Assistant
+  opent.** De actie *Camerapopup tonen* kent tot drie knoppen, elk naar keuze met een tweede
+  klik als bevestiging en met een pagina; ook een klik op de foto kan een pagina openen. In
+  het antwoord staat op welke knop is geklikt. Alleen het pad van een pagina wordt verstuurd;
+  het adres stel je in de app op de pc in. Vraagt een app die `popup_actions` meldt; zonder de
+  nieuwe velden verandert er niets.*
+
 ## v0.5.1 - 2026-12-28
 
 - **Fixed: Home Assistant took about five minutes longer to start with v0.5.0.** When a PC had

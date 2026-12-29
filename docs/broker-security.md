@@ -65,6 +65,27 @@ Whoever can write `teamshalink/my_pc/popup/result` can make the action return a 
 reason. The ACL above already limits these topics to Home Assistant and the PC's own user;
 the points under toast answers apply here too.
 
+With [buttons](camera-popup.md#buttons-and-pages) that matters more: whoever can read
+`popup/show` and write `popup/result` can answer "clicked *Open door*" without anybody at
+the PC. The second click (`confirm`) protects against a mistake at the PC, not against
+somebody on the broker. So let a button open a lock, a gate or anything like it only when:
+
+- the ACL is active and meets all the points under toast answers;
+- the button has `confirm: true`;
+- the automation uses the answer of its own request (`response_variable`) and the popup has a
+  short `timeout`, so the door only opens shortly after the bell;
+- you accept that the MQTT password of that PC is in effect a key to the door. The PC must be
+  able to write `popup/result`, so whoever has its password can read the request and answer it
+  from any device that reaches the broker, without the PC. Give every PC its own user and
+  password, use TLS, and change the password when the PC leaves the house for good.
+
+If you cannot meet these points, leave that button out. *Talk* or another button that only
+opens a page is a smaller risk: whoever can write `popup/show` can choose a path on the Home
+Assistant address that the user set on the PC, and the text of the popup. The pages listed in
+[Buttons and pages](camera-popup.md#buttons-and-pages) that can hand out access or prepare a
+change are refused. That address is never sent over MQTT, and nothing opens without a click on
+the PC.
+
 **Install requests** ([Install from Home Assistant](install-from-home-assistant.md)).
 Whoever can write `teamshalink/my_pc/update/install` can make the app look for an update
 now (at most 3 times, then once per 10 minutes) and, with "Ask before installing", show

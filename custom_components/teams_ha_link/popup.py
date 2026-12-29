@@ -10,6 +10,12 @@ retained):
   its place), `suppressed` (not shown or taken away: screen shared, PC locked, Focus,
   during a call if the user said so), `duplicate` or `invalid`.
 
+With `popup_actions` the request may also hold `path` (the Home Assistant page a click on
+the picture opens) and `buttons` (at most three of `{"id", "title", "confirm"?, "path"?}`);
+the answer then holds `"button"` when one was chosen. Only a path is ever sent: the PC's
+user sets the address it belongs to in the app, which opens nothing without it. An app
+without the capability refuses these fields, so they are never sent to it.
+
 A request over the app's pre-limit is dropped without an answer, so every popup has its
 own deadline here: its timeout plus ANSWER_MARGIN. Then the answer is `no_answer`.
 `duplicate` is ignored: the waiting popup answers for itself. Every popup ends in exactly
@@ -24,9 +30,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import logging
+import re
 from typing import Any, Final
 
 from homeassistant.components import mqtt
@@ -38,6 +45,7 @@ from .const import DOMAIN, TOPIC_BASE
 from .entities import parse_availability
 from .toast import (
     MAX_TITLE,
+    REASON_CLICKED,
     REASON_DUPLICATE,
     REASON_NO_ANSWER,
     _as_bytes,
@@ -49,6 +57,7 @@ from .toast import (
 _LOGGER = logging.getLogger(__name__)
 
 CAP_POPUP_IMAGE: Final = "popup_image"
+CAP_POPUP_ACTIONS: Final = "popup_actions"
 EVENT_POPUP_RESULT: Final = f"{DOMAIN}_popup_result"
 
 # The app's limits (core/popup.rs in the app).
@@ -79,6 +88,42 @@ ANSWER_MARGIN: Final = 20
 MAX_PENDING_POPUPS: Final = 10
 
 
+# The paths the app opens (core/hapage.rs in the app): plain characters only, so a browser
+# reads the address in one way, and none of the pages of Home Assistant known to hand out
+# access or to prepare a change from a link: the OAuth pages, the API, the settings (import
+# a blueprint, add an integration or a repository of apps; the developer tools are
+# `config/tools`), their places in older versions, and the pages that install a repository.
+MAX_PATH: Final = 256
+_PATH_RE: Final = re.compile(
+    r"(?P<steps>/[A-Za-z0-9._~/-]*)"
+    r"(?:\?(?P<query>[A-Za-z0-9._~=&:,+/-]*))?"
+    r"(?:#[A-Za-z0-9._~=&:,+/-]*)?"
+)
+_REFUSED_ROOTS: Final = frozenset(
+    {"auth", "api", "config", "hassio", "developer-tools", "marketplace", "hacs"}
+)
+# The step of "My Home Assistant" links, at the root or inside a panel.
+_MY_REDIRECT: Final = "_my_redirect"
+
+
+def valid_path(path: str) -> bool:
+    """Return whether the app opens this path below its Home Assistant address."""
+    if len(path) > MAX_PATH or (match := _PATH_RE.fullmatch(path)) is None:
+        return False
+    steps = match["steps"].split("/")[1:]
+    if steps[0].lower() in _REFUSED_ROOTS or {".", ".."} & set(steps):
+        return False
+    if _MY_REDIRECT in (step.lower() for step in steps):
+        return False
+    # No other address inside the query or the fragment (`next=https://...`).
+    if "//" in path[len(match["steps"]) :]:
+        return False
+    # An empty step is only right at the end: `//` starts another host.
+    return (
+        "" not in steps[:-1] and "auth_callback" not in (match["query"] or "").lower()
+    )
+
+
 def image_max_side(width: int) -> int:
     """Return the longest side of the picture to send for a popup `width` px wide."""
     return min(2 * width, IMAGE_MAX_SIDE_CAP)
@@ -89,19 +134,52 @@ class PopupTooLargeError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class PopupButton:
+    """One button: the id comes back in the answer, the title is shown."""
+
+    id: str
+    title: str
+    # Needs a second click on the PC.
+    confirm: bool = False
+    # The Home Assistant page that opens with it.
+    path: str | None = None
+
+    def as_payload(self) -> dict[str, Any]:
+        """Return the button as the app reads it."""
+        data: dict[str, Any] = {"id": self.id, "title": _encodable(self.title)}
+        if self.confirm:
+            data["confirm"] = True
+        if self.path is not None:
+            data["path"] = self.path
+        return data
+
+
+@dataclass(frozen=True, slots=True)
 class PopupResult:
     """The one answer to one popup."""
 
     id: str
     reason: str
+    button: str | None = None
+    # Only a popup with buttons says which one, also when that is none.
+    with_button: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         """Return the response data."""
+        if self.with_button:
+            return {"id": self.id, "button": self.button, "reason": self.reason}
         return {"id": self.id, "reason": self.reason}
 
 
 def popup_payload(
-    popup_id: str, *, title: str | None, image: bytes, timeout: int, width: int
+    popup_id: str,
+    *,
+    title: str | None,
+    image: bytes,
+    timeout: int,
+    width: int,
+    path: str | None = None,
+    buttons: list[PopupButton] | None = None,
 ) -> str:
     """Return the JSON for `popup/show`.
 
@@ -114,6 +192,10 @@ def popup_payload(
     data["image"] = base64.b64encode(image).decode("ascii")
     data["timeout"] = timeout
     data["width"] = width
+    if path is not None:
+        data["path"] = path
+    if buttons:
+        data["buttons"] = [button.as_payload() for button in buttons]
     payload = json.dumps(data, ensure_ascii=False)
     if len(payload.encode("utf-8")) > MAX_POPUP_PAYLOAD:
         raise PopupTooLargeError("popup payload too large")
@@ -124,6 +206,8 @@ def popup_payload(
 class _Pending:
     future: asyncio.Future[PopupResult]
     cancel_timer: CALLBACK_TYPE | None = None
+    # The ids of its buttons: no other id is an answer.
+    buttons: frozenset[str] = field(default_factory=frozenset)
 
 
 class Popups:
@@ -170,12 +254,19 @@ class Popups:
             unsubscribe_result()
             unsubscribe_availability()
             for popup_id in list(self._pending):
-                self._finish(PopupResult(popup_id, REASON_NO_ANSWER))
+                self._finish(popup_id, REASON_NO_ANSWER)
 
         return stop
 
     async def async_send(
-        self, title: str | None, image: bytes, timeout: int, width: int
+        self,
+        title: str | None,
+        image: bytes,
+        timeout: int,
+        width: int,
+        *,
+        path: str | None = None,
+        buttons: list[PopupButton] | None = None,
     ) -> asyncio.Future[PopupResult]:
         """Publish one popup and return the future of its one answer.
 
@@ -197,19 +288,28 @@ class Popups:
         popup_id = new_toast_id()
         try:
             payload = popup_payload(
-                popup_id, title=title, image=image, timeout=timeout, width=width
+                popup_id,
+                title=title,
+                image=image,
+                timeout=timeout,
+                width=width,
+                path=path,
+                buttons=buttons,
             )
         except PopupTooLargeError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="popup_too_large"
             ) from err
-        pending = _Pending(future=self._hass.loop.create_future())
+        pending = _Pending(
+            future=self._hass.loop.create_future(),
+            buttons=frozenset(button.id for button in buttons or ()),
+        )
         self._pending[popup_id] = pending
 
         @callback
         def deadline(_now: Any) -> None:
             pending.cancel_timer = None
-            self._finish(PopupResult(popup_id, REASON_NO_ANSWER))
+            self._finish(popup_id, REASON_NO_ANSWER)
 
         pending.cancel_timer = async_call_later(
             self._hass, timeout + ANSWER_MARGIN, deadline
@@ -243,24 +343,32 @@ class Popups:
     @callback
     def _result_received(self, msg: mqtt.ReceiveMessage) -> None:
         parsed = parse_result(_as_bytes(msg.payload))
-        if parsed is None or parsed[1] is not None:
-            # A popup answer has no button.
+        if parsed is None:
             _LOGGER.debug("Ignoring an unreadable popup result on %s", msg.topic)
             return
-        popup_id, _button, reason = parsed
-        if popup_id not in self._pending:
+        popup_id, button, reason = parsed
+        pending = self._pending.get(popup_id)
+        if pending is None:
             # Not ours (another Home Assistant on the broker), or late after no_answer.
             _LOGGER.debug("Ignoring a popup result for an unknown id on %s", msg.topic)
             return
         if reason == REASON_DUPLICATE:
             return
-        self._finish(PopupResult(popup_id, reason))
+        if button is not None and (
+            button not in pending.buttons or reason != REASON_CLICKED
+        ):
+            _LOGGER.debug("Ignoring a popup result with a wrong button")
+            return
+        self._finish(popup_id, reason, button)
 
     @callback
-    def _finish(self, result: PopupResult) -> None:
-        pending = self._pending.pop(result.id, None)
+    def _finish(self, popup_id: str, reason: str, button: str | None = None) -> None:
+        pending = self._pending.pop(popup_id, None)
         if pending is None:
             return
+        result = PopupResult(
+            popup_id, reason, button, with_button=bool(pending.buttons)
+        )
         if pending.cancel_timer is not None:
             pending.cancel_timer()
         if not pending.future.done():

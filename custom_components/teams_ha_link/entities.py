@@ -206,6 +206,7 @@ CAPABILITIES: Final = frozenset(
         "ha_discovery_setting",
         "meeting",
         "popup_image",
+        "popup_actions",
         "update_install",
     }
 )

@@ -404,6 +404,9 @@
     "popup_image_unsupported": {
       "message": "{pc} kan geen camerapopup tonen: de app is ouder dan de eerste versie met deze functie, of Home Assistant heeft sinds de start niets van de app gehoord."
     },
+    "popup_actions_unsupported": {
+      "message": "{pc} kan geen knoppen in een camerapopup tonen en er geen pagina mee openen: de app is ouder dan de eerste versie met deze functie, of Home Assistant heeft sinds de start niets van de app gehoord."
+    },
     "popup_no_image": {
       "message": "Geen bruikbare foto van {camera}, dus er is geen popup naar {pc} gestuurd."
     },
@@ -455,7 +458,7 @@
     },
     "show_popup": {
       "name": "Camerapopup tonen",
-      "description": "Toont rechtsonder op één pc een venster met een grote camerafoto, bijvoorbeeld als de deurbel gaat. Het pakt nooit de focus en sluit na de tijdslimiet of met een klik. Met responsgegevens wacht de actie op het antwoord: waarom de popup sloot of niet verscheen. De app toont hem niet terwijl je in Teams je scherm deelt (voor zover de app dat ziet), als de pc vergrendeld is, tijdens een focussessie of een app op volledig scherm en, als je dat in de app instelt, tijdens een gesprek. Vereist een app met de camerapopup.",
+      "description": "Toont rechtsonder op één pc een venster met een grote camerafoto, bijvoorbeeld als de deurbel gaat. Het pakt nooit de focus en sluit na de tijdslimiet of met een klik. Het kan tot drie knoppen hebben, en een klik kan een pagina van Home Assistant openen. Met responsgegevens wacht de actie op het antwoord: op welke knop is geklikt, en waarom de popup sloot of niet verscheen. De app toont hem niet terwijl je in Teams je scherm deelt (voor zover de app dat ziet), als de pc vergrendeld is, tijdens een focussessie of een app op volledig scherm en, als je dat in de app instelt, tijdens een gesprek. Vereist een app met de camerapopup.",
       "fields": {
         "device_id": {
           "name": "Pc",
@@ -476,6 +479,14 @@
         "width": {
           "name": "Breedte",
           "description": "Breedte van de foto in pixels bij 100 % schermschaal (240-1600); de hoogte volgt uit de foto. Bij 150 % schaal wordt 640 dan 960 schermpixels. De popup blijft altijd binnen 90 % van het werkgebied van het hoofdscherm, en een kleine foto wordt hooguit twee keer vergroot."
+        },
+        "path": {
+          "name": "Pagina",
+          "description": "De pagina van Home Assistant die een klik op de foto opent in de browser van de pc, bijvoorbeeld /lovelace/deur. Alleen een pad, nooit een adres: het adres stel je in de app op de pc in (onderdeel Verbinding), en zonder adres opent er niets. Zonder pagina sluit een klik alleen de popup."
+        },
+        "buttons": {
+          "name": "Knoppen",
+          "description": "Tot drie knoppen onder de foto, elk met een titel, een ID naar keuze (a-z, 0-9 en _; zonder ID wordt die van de titel gemaakt), naar keuze een tweede klik als bevestiging, en naar keuze een pagina die ermee opent. Het ID van de aangeklikte knop staat in het antwoord. Laat een knop alleen een deur of slot openen met een actieve ACL op de broker en met bevestiging aan."
         }
       }
     }
@@ -485,6 +496,14 @@
       "fields": {
         "title": "Titel",
         "id": "ID"
+      }
+    },
+    "popup_buttons": {
+      "fields": {
+        "title": "Titel",
+        "id": "ID",
+        "confirm": "Vraag om een tweede klik",
+        "path": "Pagina"
       }
     }
   }

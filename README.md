@@ -52,7 +52,7 @@ Does the PC already have entities from MQTT discovery? Read
 | [Screen sharing](docs/sensors.md#screen-sharing) | On while you share your screen in Teams; the app then holds toasts back | 0.3.2 |
 | [Statistics per hour](docs/sensors.md#statistics-per-hour) | Meeting minutes and meetings at the hour they took place, also for days the PC was away | 0.2.0 |
 | [Toast](docs/toast.md) | `teams_ha_link.send_toast`: a notification with a camera picture and up to three buttons, which returns the clicked button | 0.2.0 |
-| [Camera popup](docs/camera-popup.md) | `teams_ha_link.show_popup`: a large camera picture in the corner of the screen, without taking the focus | 0.3.2 |
+| [Camera popup](docs/camera-popup.md) | `teams_ha_link.show_popup`: a large camera picture in the corner of the screen, without taking the focus, with up to three buttons and a page to open | 0.3.2, buttons and page: newer than 0.4.0 |
 | [Assist](docs/assist.md) | "Is Martijn in a meeting?", by voice or text, in English and Dutch | 0.1, how long 0.2.0 |
 | [Updates](#updates) | The installed and the latest app version, with an [Install](docs/install-from-home-assistant.md) button | 0.1, Install 0.3.2 |
 | [Repairs](#repairs-and-diagnostics) and diagnostics | A repair when something needs your attention; a diagnostics file without names | 0.1 |
