@@ -22,6 +22,12 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   *NL: **Nieuw: een camerapopup die zijn foto ververst.** Met *Foto verversen* in de actie
   *Camerapopup tonen* stuurt Home Assistant ongeveer elke seconde een nieuwe foto zolang de
   popup open is. Staat standaard uit; vraagt een app die `popup_refresh` meldt.*
+- **New: displays and power (app #6).** With an app that lists them, a PC gets the sensor
+  *Displays* and the binary sensors *External display* and *On AC power*. See
+  [Displays and power](docs/sensors.md#displays-and-power). Needs an app newer than 0.4.0.
+  *NL: **Nieuw: beeldschermen en voeding (app #6).** Met een app die ze meldt krijgt een pc de
+  sensor *Beeldschermen* en de binaire sensoren *Extern beeldscherm* en *Op netstroom*. Vraagt
+  een app die nieuwer is dan 0.4.0.*
 
 ## v0.5.1 - 2026-12-28
 

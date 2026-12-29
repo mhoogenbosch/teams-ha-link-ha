@@ -30,6 +30,12 @@
       },
       "screen_sharing": {
         "default": "mdi:monitor-share"
+      },
+      "on_ac_power": {
+        "default": "mdi:power-plug"
+      },
+      "docked": {
+        "default": "mdi:monitor"
       }
     },
     "sensor": {
@@ -74,6 +80,9 @@
       },
       "idle_minutes": {
         "default": "mdi:account-clock-outline"
+      },
+      "display_count": {
+        "default": "mdi:monitor-multiple"
       },
       "teams_log_health": {
         "default": "mdi:file-document-check-outline"
