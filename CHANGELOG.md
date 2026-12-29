@@ -2,32 +2,42 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.6.0 - 2026-12-29
+
+For app 0.5.0: buttons in the camera popup, a click that opens a page of Home Assistant, a
+picture that refreshes, and sensors for displays and mains power. **Update this integration
+first, then the app.** Works with older apps too: everything keeps working as before, and only
+the new functions are missing until the PC runs app 0.5.0. Restart Home Assistant after the
+update.
+*NL: Voor app 0.5.0: knoppen in de camerapopup, een klik die een pagina van Home Assistant
+opent, een foto die ververst, en sensoren voor beeldschermen en netstroom. **Werk eerst deze
+integratie bij, dan de app.** Werkt ook met oudere apps: alles blijft werken zoals het was, en
+alleen de nieuwe functies ontbreken tot de pc app 0.5.0 draait. Herstart Home Assistant na de
+update.*
 
 - **New: buttons in the camera popup, and a click that opens a Home Assistant page.** The
   action *Show camera popup* takes up to three buttons, each with an optional second click to
   confirm and an optional page; a click on the picture can open a page too. The answer says
   which button was clicked. Only the path of a page is sent; the PC's user sets the address
-  in the app. Needs an app that announces `popup_actions`; without the new fields nothing
-  changes.
+  in the app. Needs app 0.5.0 or newer; without the new fields nothing changes.
   *NL: **Nieuw: knoppen in de camerapopup, en een klik die een pagina van Home Assistant
   opent.** De actie *Camerapopup tonen* kent tot drie knoppen, elk naar keuze met een tweede
   klik als bevestiging en met een pagina; ook een klik op de foto kan een pagina openen. In
   het antwoord staat op welke knop is geklikt. Alleen het pad van een pagina wordt verstuurd;
-  het adres stel je in de app op de pc in. Vraagt een app die `popup_actions` meldt; zonder de
-  nieuwe velden verandert er niets.*
+  het adres stel je in de app op de pc in. Vraagt app 0.5.0 of nieuwer; zonder de nieuwe
+  velden verandert er niets.*
 - **New: a camera popup that refreshes its picture.** With *Refresh the picture* in the
   action *Show camera popup*, Home Assistant sends a new picture about every second while the
-  popup is open. Off by default; needs an app that announces `popup_refresh`.
+  popup is open. Off by default; needs app 0.5.0 or newer.
   *NL: **Nieuw: een camerapopup die zijn foto ververst.** Met *Foto verversen* in de actie
   *Camerapopup tonen* stuurt Home Assistant ongeveer elke seconde een nieuwe foto zolang de
-  popup open is. Staat standaard uit; vraagt een app die `popup_refresh` meldt.*
+  popup open is. Staat standaard uit; vraagt app 0.5.0 of nieuwer.*
 - **New: displays and power (app #6).** With an app that lists them, a PC gets the sensor
   *Displays* and the binary sensors *External display* and *On AC power*. See
-  [Displays and power](docs/sensors.md#displays-and-power). Needs an app newer than 0.4.0.
+  [Displays and power](docs/sensors.md#displays-and-power). Needs app 0.5.0 or newer.
   *NL: **Nieuw: beeldschermen en voeding (app #6).** Met een app die ze meldt krijgt een pc de
   sensor *Beeldschermen* en de binaire sensoren *Extern beeldscherm* en *Op netstroom*. Vraagt
-  een app die nieuwer is dan 0.4.0.*
+  app 0.5.0 of nieuwer.*
 
 ## v0.5.1 - 2026-12-28
 

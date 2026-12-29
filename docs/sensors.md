@@ -3,7 +3,7 @@
 [← Back to the README](../README.md)
 
 Audio output, Idle minutes and Screen sharing need app 0.3.2 or newer, and
-[Displays and power](#displays-and-power) an app newer than 0.4.0; with an older app they
+[Displays and power](#displays-and-power) app 0.5.0 or newer; with an older app they
 are not created. The
 [statistics per hour](#statistics-per-hour) need app 0.2.0 or newer.
 
@@ -205,7 +205,7 @@ you share) must still turn the lamp orange.
 
 ## Displays and power
 
-With an app that announces them (newer than 0.4.0), the PC gets three entities:
+With an app that announces them (app 0.5.0 or newer), the PC gets three entities:
 
 | Entity | Dutch name | Meaning |
 |---|---|---|

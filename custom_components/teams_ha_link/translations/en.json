@@ -414,10 +414,10 @@
       "message": "{pc} cannot show a camera popup: its app is older than the first version with this feature, or Home Assistant has not heard from it since it started."
     },
     "popup_actions_unsupported": {
-      "message": "{pc} cannot show buttons in a camera popup or open a page from it: its app is older than the first version with this feature, or Home Assistant has not heard from it since it started."
+      "message": "{pc} cannot show buttons in a camera popup or open a page from it: its app is older than 0.5.0, or Home Assistant has not heard from it since it started."
     },
     "popup_refresh_unsupported": {
-      "message": "{pc} cannot refresh the picture of a camera popup: its app is older than the first version with this feature, or Home Assistant has not heard from it since it started."
+      "message": "{pc} cannot refresh the picture of a camera popup: its app is older than 0.5.0, or Home Assistant has not heard from it since it started."
     },
     "popup_no_image": {
       "message": "No usable picture from {camera}, so no popup was sent to {pc}."
@@ -502,7 +502,7 @@
         },
         "refresh": {
           "name": "Refresh the picture",
-          "description": "Send a new picture about every second while the popup is open: a slow slide show, not video, and without sound. It needs more from the camera, Home Assistant and the broker (up to about 260 KB per second), and an app with this feature. When the camera gives no picture, the last one stays."
+          "description": "Send a new picture about every second while the popup is open: a slow slide show, not video, and without sound. It needs more from the camera, Home Assistant and the broker (up to about 260 KB per second), and app 0.5.0 or newer. When the camera gives no picture, the last one stays."
         }
       }
     }
