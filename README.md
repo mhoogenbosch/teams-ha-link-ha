@@ -23,12 +23,17 @@ below. The app's manual explains the PC side:
 - Teams HA Link on each PC, connected to the same MQTT broker. Use the newest version;
   the table below shows what an older app lacks.
 
-## Installation (HACS custom repository)
+## Installation
 
-1. In Home Assistant, open **HACS**.
-2. Open the menu (three dots, top right) and choose **Custom repositories**.
-3. Add `https://github.com/mhoogenbosch/teams-ha-link-ha` with type **Integration**.
-4. Search for **Teams HA Link** in HACS, open it and choose **Download**.
+<a id="installation-hacs-custom-repository"></a>
+
+The integration is a custom repository in the [Marketplace](https://www.home-assistant.io/integrations/marketplace/), which is part of Home
+Assistant and replaces HACS.
+
+1. In Home Assistant, open **Settings → Marketplace**.
+2. Choose **Add from link** (upper right). The Marketplace asks you to connect GitHub for this.
+3. Enter `https://github.com/mhoogenbosch/teams-ha-link-ha` and choose **Add**.
+4. Open **Teams HA Link** and install it.
 5. Restart Home Assistant.
 6. Running PCs now appear under **Settings → Devices & services → Discovered**. Or choose
    **Add integration → Teams HA Link → A PC running Teams HA Link**.
