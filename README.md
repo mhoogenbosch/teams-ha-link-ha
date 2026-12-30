@@ -1,4 +1,4 @@
-# Teams HA Link for Home Assistant
+# 💼 Teams HA Link for Home Assistant
 
 The companion integration for the Windows tray app
 [Teams HA Link](https://github.com/mhoogenbosch/teams-ha-link), which tells Home Assistant
@@ -17,13 +17,17 @@ below. The app's manual explains the PC side:
 > Teams HA Link is not affiliated with, endorsed by or sponsored by Microsoft.
 > "Microsoft Teams" is a trademark of Microsoft Corporation.
 
-## Requirements
+<a id="requirements"></a>
+
+## 📋 Requirements
 
 - Home Assistant 2026.12 or newer, with the MQTT integration set up.
 - Teams HA Link on each PC, connected to the same MQTT broker. Use the newest version;
   the table below shows what an older app lacks.
 
-## Installation
+<a id="installation"></a>
+
+## 📦 Installation
 
 <a id="installation-hacs-custom-repository"></a>
 
@@ -44,7 +48,9 @@ with **Configure** on that entry.
 Does the PC already have entities from MQTT discovery? Read
 [One device per PC](docs/one-device-per-pc.md) before you click the repair that moves them.
 
-## What it adds
+<a id="what-it-adds"></a>
+
+## ✨ What it adds
 
 | Feature | What you get | App version |
 |---|---|---|
@@ -67,7 +73,9 @@ Does the PC already have entities from MQTT discovery? Read
 The integration is in Dutch and English. The linked pages have the details and example
 automations.
 
-### Triggers and conditions
+<a id="triggers-and-conditions"></a>
+
+### ⚡ Triggers and conditions
 
 In the automation editor, pick the PC's Teams HA Link device and choose *Meeting started*,
 *Meeting ended*, *Camera switched on/off*, *Muted* or *Unmuted*, or the matching
@@ -78,7 +86,9 @@ conditions. Triggers fire only on a real change between on and off:
 - *Meeting ended* does not fire when the PC goes offline during a meeting (on, then
   unavailable, then off).
 
-### A person in a meeting
+<a id="a-person-in-a-meeting"></a>
+
+### 🧑‍💻 A person in a meeting
 
 Add a person and choose their PCs, say a work laptop and a home desktop. You get
 `binary_sensor.<person>_in_meeting_on_any_device`:
@@ -87,7 +97,9 @@ Add a person and choose their PCs, say a work laptop and a home desktop. You get
 - **off** when at least one PC says no and none says yes;
 - **unknown** only when none of the PCs gives an answer. Unknown is not the same as "no".
 
-### Updates
+<a id="updates"></a>
+
+### 🔄 Updates
 
 The update entity checks GitHub at most every six hours, without an account or token, and
 ignores drafts and pre-releases. The app updates itself: from version 0.2.2 on, the
@@ -96,7 +108,9 @@ first, as set on the PC. Install the latest release once by hand if the PC runs 
 older. With app 0.3.2 or newer (its installed copy) the entity also gets **Install**: see
 [Install from Home Assistant](docs/install-from-home-assistant.md).
 
-### Repairs and diagnostics
+<a id="repairs-and-diagnostics"></a>
+
+### 🩺 Repairs and diagnostics
 
 Home Assistant raises a repair when:
 
@@ -122,7 +136,9 @@ release and the state of all the PC's entities. PC names, device names (also the
 device's `device_name`), person names and device ids are removed, also inside entity ids.
 Values of one or two characters are only removed from name fields, not from other text.
 
-### The companion device
+<a id="the-companion-device"></a>
+
+### 🔗 The companion device
 
 Until you move a PC's entities to this integration, they stay on the device that MQTT
 discovery made. Since Home Assistant 2026.10 a device can belong to only one integration,
@@ -131,7 +147,9 @@ name*) companion". It holds the update entity and the triggers and conditions, s
 app version and architecture, and is linked to the MQTT device ("connected via"). After the
 move there is one device.
 
-## Blueprints
+<a id="blueprints"></a>
+
+## 🧩 Blueprints
 
 Two automation blueprints live in this repository (not inside the integration). Import them
 with the button, or paste the raw URL under **Settings → Automations & scenes → Blueprints
@@ -141,7 +159,9 @@ unavailable. They only undo their change on a real "in a meeting" to "not in a m
 change: if the PC goes offline during a meeting, the lamp stays on and the volume stays low
 until you change it.
 
-### Do-not-disturb lamp
+<a id="do-not-disturb-lamp"></a>
+
+### 🚦 Do-not-disturb lamp
 
 Turns a lamp on in a colour during a meeting and off afterwards.
 
@@ -149,7 +169,9 @@ Turns a lamp on in a colour during a meeting and off afterwards.
 
 Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/blueprints/automation/teams_ha_link/do_not_disturb_lamp.yaml`
 
-### Lower media volume during meetings
+<a id="lower-media-volume-during-meetings"></a>
+
+### 🔉 Lower media volume during meetings
 
 Lowers chosen media players during a meeting and raises them again afterwards, unless someone changed the volume in between.
 
@@ -157,7 +179,9 @@ Lowers chosen media players during a meeting and raises them again afterwards, u
 
 Raw URL: `https://raw.githubusercontent.com/mhoogenbosch/teams-ha-link-ha/main/blueprints/automation/teams_ha_link/lower_media_volume_during_meetings.yaml`
 
-## Dashboard card example
+<a id="dashboard-card-example"></a>
+
+## 📊 Dashboard card example
 
 A card with the person sensor, one PC's details and a two-week bar chart of meeting
 minutes. Replace the entity ids with your own; the app's entities are called
@@ -195,7 +219,9 @@ are counted correctly once the laptop reconnects, but they all land on the day o
 reconnect. To see them on the right day, use the
 [statistics per hour](docs/sensors.md#statistics-per-hour) instead.
 
-## Broker security
+<a id="broker-security"></a>
+
+## 🔒 Broker security
 
 The integration trusts what arrives on `teamshalink/#`. Without access control on the
 broker, every MQTT client that can connect can pose as a PC, see the camera pictures and
@@ -207,7 +233,9 @@ topics.
 > your broker passes every check under *Toast answers* in
 > [Broker security](docs/broker-security.md). Pasting the example rules alone is not enough.
 
-## Privacy
+<a id="privacy"></a>
+
+## 🕵️ Privacy
 
 - The integration only listens to MQTT through Home Assistant's own MQTT integration. It
   holds no tokens and opens no connections to your PCs. The only outside call is the public
@@ -224,16 +252,20 @@ topics.
 - Camera pictures for a toast or popup are sent by Home Assistant over your broker; the app
   keeps them in memory only.
 
-## More
+<a id="more"></a>
 
-- [Changelog](CHANGELOG.md)
-- [Protocol design](docs/PROTOCOL-2-PROPOSAL.md): the topics and messages between the app
+## 📚 More
+
+- 📜 [Changelog](CHANGELOG.md)
+- 🔌 [Protocol design](docs/PROTOCOL-2-PROPOSAL.md): the topics and messages between the app
   and this integration
-- [Report a problem](https://github.com/mhoogenbosch/teams-ha-link-ha/issues)
+- 🐞 [Report a problem](https://github.com/mhoogenbosch/teams-ha-link-ha/issues)
 
 The icon and logo in `custom_components/teams_ha_link/brand/` are rendered from the app's
 artwork with `scripts/render_brand.py`.
 
-## Licence
+<a id="licence"></a>
+
+## 📄 Licence
 
 MIT, see [LICENSE](LICENSE).
