@@ -498,11 +498,41 @@
         },
         "buttons": {
           "name": "Buttons",
-          "description": "Up to three buttons below the picture, each with a title, an optional ID (a-z, 0-9 and _; made from the title without one), an optional second click to confirm, and an optional page that opens with it. The ID of the clicked button is in the answer. Let a button open a door or a lock only with an active broker ACL and with confirm on."
+          "description": "Up to three buttons below the picture, each with a title, an optional ID (a-z, 0-9 and _; made from the title without one), an optional second click to confirm, an optional page that opens with it, and an option that keeps the popup open after the click to show what came of it (keep_open, see Update camera popup; an older app closes the popup). The ID of the clicked button is in the answer. Let a button open a door or a lock only with an active broker ACL and with confirm on."
         },
         "refresh": {
           "name": "Refresh the picture",
           "description": "Send a new picture about every second while the popup is open: a slow slide show, not video, and without sound. It needs more from the camera, Home Assistant and the broker (up to about 260 KB per second), and app 0.5.0 or newer. When the camera gives no picture, the last one stays."
+        },
+        "keep_open_time": {
+          "name": "Open after a click",
+          "description": "Seconds the popup stays after a click on a button with keep_open (10-60, default 20), whatever was left of its timeout. A click closes it sooner."
+        }
+      }
+    },
+    "update_popup": {
+      "name": "Update camera popup",
+      "description": "Shows on the popup that is still open what came of a clicked button with keep_open, for example Opened or Failed. Without it the button says after 15 seconds that Home Assistant did not answer. Only the first result counts. When the popup is closed by now, nothing happens and there is no error. Works with an app that can leave the popup open.",
+      "fields": {
+        "device_id": {
+          "name": "PC",
+          "description": "The PC that shows the popup."
+        },
+        "popup_id": {
+          "name": "Popup",
+          "description": "The id from the response data of Show camera popup."
+        },
+        "success": {
+          "name": "Succeeded",
+          "description": "Whether it worked: a check mark in green, or a cross in red."
+        },
+        "message": {
+          "name": "Text",
+          "description": "A few words for on the button, at most 40 characters. Without it: Done or Failed, in the language of the app."
+        },
+        "button": {
+          "name": "Button",
+          "description": "The ID of the button. Only needed when the popup has more than one button with keep_open; without it the button from the answer."
         }
       }
     }
@@ -519,7 +549,8 @@
         "title": "Title",
         "id": "ID",
         "confirm": "Ask for a second click",
-        "path": "Page"
+        "path": "Page",
+        "keep_open": "Keep the popup open"
       }
     }
   }

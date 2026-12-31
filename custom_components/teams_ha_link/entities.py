@@ -219,6 +219,7 @@ CAPABILITIES: Final = frozenset(
         "popup_image",
         "popup_actions",
         "popup_refresh",
+        "popup_keep_open",
         "update_install",
     }
 )
