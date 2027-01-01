@@ -498,7 +498,7 @@
         },
         "buttons": {
           "name": "Knoppen",
-          "description": "Tot drie knoppen onder de foto, elk met een titel, een ID naar keuze (a-z, 0-9 en _; zonder ID wordt die van de titel gemaakt), naar keuze een tweede klik als bevestiging, naar keuze een pagina die ermee opent, en naar keuze een popup die na de klik open blijft om te tonen wat ervan is geworden (keep_open, zie Camerapopup bijwerken; een oudere app sluit de popup). Het ID van de aangeklikte knop staat in het antwoord. Laat een knop alleen een deur of slot openen met een actieve ACL op de broker en met bevestiging aan."
+          "description": "Tot drie knoppen onder de foto, elk met een titel, een ID naar keuze (a-z, 0-9 en _; zonder ID wordt die van de titel gemaakt), naar keuze een tweede klik als bevestiging, naar keuze een pagina die ermee opent, en naar keuze een popup die na de klik open blijft om te tonen wat ervan is geworden (keep_open, zie Camerapopup bijwerken; een app ouder dan 0.7.0 sluit de popup). Het ID van de aangeklikte knop staat in het antwoord. Laat een knop alleen een deur of slot openen met een actieve ACL op de broker en met bevestiging aan."
         },
         "refresh": {
           "name": "Foto verversen",
@@ -512,7 +512,7 @@
     },
     "update_popup": {
       "name": "Camerapopup bijwerken",
-      "description": "Toont op de popup die nog open is wat er van een aangeklikte knop met keep_open is geworden, bijvoorbeeld Geopend of Mislukt. Zonder deze actie zegt de knop na 15 seconden dat Home Assistant niet antwoordde. Alleen het eerste resultaat telt. Is de popup al dicht, dan gebeurt er niets en komt er geen fout. Werkt met een app die de popup open kan laten.",
+      "description": "Toont op de popup die nog open is wat er van een aangeklikte knop met keep_open is geworden, bijvoorbeeld Geopend of Mislukt. Zonder deze actie zegt de knop na 15 seconden dat Home Assistant niet antwoordde. Alleen het eerste resultaat telt. Is de popup al dicht, dan gebeurt er niets en komt er geen fout. Vraagt app 0.7.0 of nieuwer; met een oudere app doet deze actie niets.",
       "fields": {
         "device_id": {
           "name": "Pc",
