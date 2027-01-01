@@ -14,6 +14,15 @@ All notable changes to this integration. Each entry has a short Dutch summary.
   20 seconden of je eigen `keep_open_time`, en blijft de foto verversen. De nieuwe actie
   *Camerapopup bijwerken* (`teams_ha_link.update_popup`) toont het resultaat op de knop. Vraagt
   app 0.7.0 of nieuwer; met een oudere app werkt de klik en sluit de popup zoals voorheen.*
+- **Security: a click in a camera popup that arrives too late does nothing.** When the network
+  of the PC dropped out, a click could arrive up to about a minute later and still open a door.
+  A click that was more than 10 seconds on its way now gives the answer `too_late`, without a
+  button. Needs app 0.7.0 or newer; clicks of an older app count as before.
+  *NL: **Beveiliging: een klik in een camerapopup die te laat aankomt, doet niets.** Viel het
+  netwerk van de pc even weg, dan kon een klik tot ongeveer een minuut later aankomen en alsnog
+  een deur openen. Een klik die langer dan 10 seconden onderweg was, geeft nu het antwoord
+  `too_late`, zonder knop. Vraagt app 0.7.0 of nieuwer; klikken van een oudere app tellen zoals
+  voorheen.*
 
 ## v0.6.0 - 2026-12-29
 

@@ -31,6 +31,7 @@ from custom_components.teams_ha_link.popup import (
     CAP_POPUP_REFRESH,
     EVENT_POPUP_RESULT,
     IMAGE_BUDGET,
+    MAX_CLICK_DELAY,
     MAX_PATH,
     MAX_PENDING_POPUPS,
     MAX_POPUP_PAYLOAD,
@@ -40,6 +41,7 @@ from custom_components.teams_ha_link.popup import (
     REFRESH_MAX_SIDE,
     PopupButton,
     PopupTooLargeError,
+    click_problem,
     feedback_payload,
     image_max_side,
     popup_payload,
@@ -1158,13 +1160,9 @@ def _result(hass: HomeAssistant, *, retain: bool = False, **data: Any) -> None:
     async_fire_mqtt_message(hass, RESULT_TOPIC, json.dumps(data), retain=retain)
 
 
-def _click(
-    hass: HomeAssistant, popup_id: str, button: str, *, retain: bool = False
-) -> None:
+def _click(hass: HomeAssistant, popup_id: str, button: str, **extra: Any) -> None:
     """A click on a button that leaves the popup open."""
-    _result(
-        hass, retain=retain, id=popup_id, button=button, open=True, reason="clicked"
-    )
+    _result(hass, id=popup_id, button=button, open=True, reason="clicked", **extra)
 
 
 def _feedback(mqtt_mock: MqttMockHAClient) -> list[Any]:
@@ -1426,6 +1424,191 @@ async def test_without_keep_open_nothing_new_is_sent(
     (payload,) = await _wait_published(mqtt_mock, 1)
     assert set(payload) == {"id", "image", "timeout", "width", "buttons"}
     assert payload["buttons"] == [{"id": "talk", "title": "Talk"}]
+
+
+# --- A click that arrives late ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "waited", "counts"),
+    [
+        (3000, 3.2, True),
+        (0, 0.0, True),
+        # A long popup: what the user waited is no delay.
+        (110_000, 110.4, True),
+        # The PC slept during the popup: both clocks ran on.
+        (95_000, 95.1, True),
+        # A slow request and a slow click count together.
+        (3000, 12.9, True),
+        (3000, 13.1, False),
+        # The click was sent after the PC woke up, or the network came back.
+        (4000, 56.0, False),
+        # Two clocks that differ a little, and one that cannot be true.
+        (3900, 3.0, True),
+        (4100, 3.0, False),
+        (10**400, 3.0, False),
+        (-1, 3.0, False),
+        ("3000", 3.0, False),
+        (3000.0, 3.0, False),
+        (True, 3.0, False),
+        (None, 3.0, False),
+        ([], 3.0, False),
+    ],
+)
+def test_click_problem(elapsed: Any, waited: float, counts: bool) -> None:
+    payload = json.dumps({"id": "a", "reason": "clicked", "elapsed_ms": elapsed})
+    assert (click_problem(payload.encode(), waited, MAX_CLICK_DELAY) is None) is counts
+
+
+def test_an_older_app_says_no_time() -> None:
+    assert click_problem(b'{"id": "a", "reason": "clicked"}', 130.0, 10.0) is None
+
+
+@pytest.fixture
+def clock(hass: HomeAssistant) -> Any:
+    """Lets the time of the event loop run ahead, without its timers."""
+    real = hass.loop.time
+    ahead = 0.0
+
+    def forward(seconds: float) -> None:
+        nonlocal ahead
+        ahead += seconds
+
+    class Loop:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(hass.loop, name)
+
+        def time(self) -> float:
+            return real() + ahead
+
+    popup_hass = type(
+        "Hass", (), {"__getattr__": lambda _self, name: getattr(hass, name)}
+    )()
+    popup_hass.loop = Loop()
+
+    def attach(popups: Any) -> Any:
+        popups._hass = popup_hass
+        return forward
+
+    return attach
+
+
+@pytest.mark.parametrize("button", ["talk", None])
+async def test_a_late_click_does_nothing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+    clock: Any,
+    caplog: pytest.LogCaptureFixture,
+    button: str | None,
+) -> None:
+    """Every button, and the picture: no `clicked`, no button, but an answer and a log."""
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    forward = clock(pc_entry.runtime_data.popups)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    data = {"device_id": device, **DOOR, "refresh": False}
+    click = {"reason": "clicked"} | ({"button": button} if button else {})
+    task = _call(hass, data)
+    popup_id = (await _wait_published(mqtt_mock, 1))[0]["id"]
+    forward(40)
+    for _ in range(2):  # QoS 1 may deliver it twice
+        _result(hass, id=popup_id, elapsed_ms=8000, **click)
+    want = {"id": popup_id, "button": None, "reason": "too_late"}
+    assert await task == want
+    await hass.async_block_till_done()
+    assert [e.data for e in events] == [{"device_id": device, **want}]
+    assert "does not count: it was 32" in caplog.text
+    assert _feedback(mqtt_mock) == []
+
+    # The same popup with a click that came at once counts, however long it was open.
+    task = _call(hass, data)
+    popup_id = (await _wait_published(mqtt_mock, 2))[1]["id"]
+    forward(58)
+    _result(hass, id=popup_id, elapsed_ms=57_500, **click)
+    assert await task == {"id": popup_id, "button": button, "reason": "clicked"}
+
+
+@pytest.mark.parametrize(
+    ("keep_open_time", "delay", "counts"),
+    [(20, 9, True), (20, 11, False), (60, 11, False), (10, 3, True), (10, 4, False)],
+)
+async def test_a_late_click_on_the_door_says_failed(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+    clock: Any,
+    keep_open_time: int,
+    delay: int,
+    counts: bool,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    forward = clock(pc_entry.runtime_data.popups)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    data = {**DOOR, "refresh": False, "keep_open_time": keep_open_time}
+    task = _call(hass, {"device_id": device, **data})
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    popup_id = payload["id"]
+    forward(5 + delay)
+    for _ in range(2):
+        _click(hass, popup_id, "open", elapsed_ms=5000)
+    answer = await task
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    if counts:
+        assert answer == {"id": popup_id, "button": "open", "reason": "clicked"}
+        assert _feedback(mqtt_mock) == []
+        return
+    assert answer == {"id": popup_id, "button": None, "reason": "too_late"}
+    ((text, qos, retain),) = _feedback(mqtt_mock)
+    assert json.loads(text) == {"id": popup_id, "button": "open", "ok": False}
+    assert (qos, retain) == (1, False)
+    # An automation that reports success anyway cannot make the popup say so.
+    await _update(hass, device, popup_id, message="Opened")
+    await _update(hass, device, popup_id, button="open")
+    assert len(_feedback(mqtt_mock)) == 1
+    if keep_open_time == 10:
+        # The popup closes without another click: that is no second answer.
+        _result(hass, id=popup_id, reason="timeout")
+        await hass.async_block_till_done()
+        assert [e.data["reason"] for e in events] == ["too_late"]
+        assert pc_entry.runtime_data.popups.pending_count == 0
+        return
+    # The other buttons still work.
+    _click(hass, popup_id, "light", elapsed_ms=(5 + delay) * 1000)
+    await hass.async_block_till_done()
+    assert [e.data["reason"] for e in events] == ["too_late", "clicked"]
+    _result(hass, id=popup_id, reason="timeout")
+    await hass.async_block_till_done()
+    assert len(events) == 2
+    assert pc_entry.runtime_data.popups.pending_count == 0
+
+
+async def test_a_retained_late_click_is_no_answer(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    task = _call(hass, {"device_id": device, **DOOR, "refresh": False})
+    popup_id = (await _wait_published(mqtt_mock, 1))[0]["id"]
+    _click(hass, popup_id, "open", retain=True, elapsed_ms=-5)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert events == []
+    assert not task.done()
+    # A time that makes no sense is refused; without one (an older app) it counts.
+    _click(hass, popup_id, "open", elapsed_ms=-5)
+    assert (await task)["reason"] == "too_late"
+    _click(hass, popup_id, "light")
+    await hass.async_block_till_done()
+    assert [e.data["button"] for e in events] == [None, "light"]
 
 
 # --- services.yaml and translations ------------------------------------------------

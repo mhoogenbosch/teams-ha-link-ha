@@ -30,6 +30,12 @@ caller has its answer then, but the popup is not over: the pictures go on, and
 deadline here, a newer popup or the end of the entry. A click on another button of that
 popup is one more event; the last message is one only when it holds a button.
 
+A click that was stuck on the network can arrive up to about a minute late, and must not open
+a door by then. So every answer `clicked` of a newer app holds `elapsed_ms`: the time between
+its getting the request and the click, on its own clock. The time here since the request was
+sent, minus that, is what both were on their way (`click_problem`); above MAX_CLICK_DELAY the
+answer is `too_late`, without a button. An app that does not send it works as before.
+
 A request over the app's pre-limit is dropped without an answer, so every popup has its
 own deadline here: its timeout plus ANSWER_MARGIN. Then the answer is `no_answer`.
 `duplicate` is ignored: the waiting popup answers for itself. Every popup has exactly
@@ -119,6 +125,19 @@ REFRESH_MAX_FAILURES: Final = 5
 # during a call, a fresh look at Teams (at most 3 s).
 ANSWER_MARGIN: Final = 20
 
+# A click counts when it and its request were at most this many seconds on their way: well
+# below the 15 seconds after which the app says that there was no answer. The app says so
+# sooner in a popup that stays open for less than 20 seconds (5 before it closes): then
+# CLICK_DELAY_SHARE of that wait.
+MAX_CLICK_DELAY: Final = 10.0
+NO_ANSWER_BEFORE_CLOSE: Final = 5
+CLICK_DELAY_SHARE: Final = 2 / 3
+# The app cannot have waited longer than this integration did, apart from two clocks that
+# run at a slightly different speed.
+CLOCK_TOLERANCE: Final = 1.0
+# The click came too late (or nobody can tell): nothing may act on it.
+REASON_TOO_LATE: Final = "too_late"
+
 # Waiting popups per PC. The app shows one at a time, so more only wait for `replaced`.
 MAX_PENDING_POPUPS: Final = 10
 
@@ -189,6 +208,28 @@ def feedback_payload(
 def stays_open(payload: bytes) -> bool:
     """Return whether a valid `popup/result` says that the popup is still open."""
     return json.loads(payload).get("open") is True
+
+
+def click_problem(payload: bytes, waited: float, limit: float) -> str | None:
+    """Return why the click in a valid `popup/result` may not count any more, or None.
+
+    `waited`: the seconds since the request was sent. A click without `elapsed_ms` is from an
+    app that does not know it, and counts. One that makes no sense does not: then nobody
+    knows how old the click is.
+    """
+    data = json.loads(payload)
+    if "elapsed_ms" not in data:
+        return None
+    elapsed = data["elapsed_ms"]
+    if type(elapsed) is not int or elapsed < 0:
+        return "its time is not a number of milliseconds"
+    # Compared as whole numbers first: a huge one does not fit in a float.
+    if elapsed > (waited + CLOCK_TOLERANCE) * 1000:
+        return "its time is longer than the popup exists"
+    delay = waited - elapsed / 1000
+    if delay > limit:
+        return f"it was {delay:.1f} s on its way, more than {limit:.1f} s"
+    return None
 
 
 class PopupTooLargeError(ValueError):
@@ -274,6 +315,8 @@ def popup_payload(
 @dataclass(slots=True)
 class _Pending:
     future: asyncio.Future[PopupResult]
+    # When the request was sent, on the clock of the event loop.
+    sent: float
     cancel_timer: CALLBACK_TYPE | None = None
     # The ids of its buttons: no other id is an answer.
     buttons: frozenset[str] = field(default_factory=frozenset)
@@ -283,6 +326,20 @@ class _Pending:
     keep_open: frozenset[str] = field(default_factory=frozenset)
     keep_open_time: int = DEFAULT_KEEP_OPEN_TIME
     kept: list[str] = field(default_factory=list)
+    # Those that were clicked too late: they count as little as a repeated click.
+    too_late: set[str] = field(default_factory=set)
+
+    @property
+    def answered(self) -> bool:
+        """Return whether a click gave the answer while the popup stayed open."""
+        return bool(self.kept or self.too_late)
+
+    def max_click_delay(self, *, still_open: bool) -> float:
+        """Return how many seconds a click may be on its way."""
+        if not still_open:
+            return MAX_CLICK_DELAY
+        wait = self.keep_open_time - NO_ANSWER_BEFORE_CLOSE
+        return min(MAX_CLICK_DELAY, wait * CLICK_DELAY_SHARE)
 
     def stop_refresh(self) -> None:
         """Send no more pictures."""
@@ -299,7 +356,7 @@ def _refused(
         button not in pending.buttons or reason != REASON_CLICKED
     ):
         return "a wrong button"
-    if button is not None and button in pending.kept:
+    if button is not None and (button in pending.kept or button in pending.too_late):
         # Such a button counts once: a repeat never runs anything again.
         return "a second click on a button"
     if still_open and (button is None or button not in pending.keep_open):
@@ -408,6 +465,7 @@ class Popups:
             ) from err
         pending = _Pending(
             future=self._hass.loop.create_future(),
+            sent=self._hass.loop.time(),
             buttons=frozenset(button.id for button in buttons or ()),
             keep_open=frozenset(b.id for b in buttons or () if b.keep_open),
             keep_open_time=keep_open_time,
@@ -478,6 +536,12 @@ class Popups:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="mqtt_not_connected"
             )
+        await self._async_publish_feedback(popup_id, button, success, text)
+        return True
+
+    async def _async_publish_feedback(
+        self, popup_id: str, button: str, success: bool, text: str | None
+    ) -> None:
         # QoS 1: the app takes only the first one, so a repeat does no harm. Not retained:
         # an old result must never say something about a door.
         await mqtt.async_publish(
@@ -487,7 +551,6 @@ class Popups:
             1,
             False,
         )
-        return True
 
     @callback
     def _stop_refreshing(self) -> None:
@@ -562,12 +625,48 @@ class Popups:
         still_open = stays_open(payload)
         if why := _refused(pending, button, reason, still_open=still_open):
             _LOGGER.debug("Ignoring a popup result: %s", why)
+            return
+        if reason == REASON_CLICKED and (
+            problem := click_problem(
+                payload,
+                self._hass.loop.time() - pending.sent,
+                pending.max_click_delay(still_open=still_open),
+            )
+        ):
+            _LOGGER.warning("A click in a camera popup does not count: %s", problem)
+            self._click_too_late(popup_id, pending, button if still_open else None)
         elif still_open and button is not None:
             pending.kept.append(button)
             self._set_deadline(popup_id, pending, pending.keep_open_time)
             self._answer(popup_id, pending, reason, button)
         else:
             self._finish(popup_id, reason, button)
+
+    @callback
+    def _click_too_late(
+        self, popup_id: str, pending: _Pending, button: str | None
+    ) -> None:
+        """Answer `too_late`; with `button` the popup is still open and says so there."""
+        if button is None:
+            self._finish(popup_id, REASON_TOO_LATE)
+            return
+        first = not pending.answered
+        pending.too_late.add(button)
+        self._set_deadline(popup_id, pending, pending.keep_open_time)
+        if first:
+            self._answer(popup_id, pending, REASON_TOO_LATE, None)
+        # Nothing was done with it here, so this is true. Without a text the app uses its own
+        # word, in its own language.
+        self._hass.async_create_task(
+            self._async_tell_failed(popup_id, button), f"{DOMAIN} popup too late"
+        )
+
+    async def _async_tell_failed(self, popup_id: str, button: str) -> None:
+        try:
+            await self._async_publish_feedback(popup_id, button, False, None)
+        except HomeAssistantError as err:
+            # The app then says by itself that there was no answer.
+            _LOGGER.debug("Could not tell the app that a click was too late: %s", err)
 
     @callback
     def _finish(self, popup_id: str, reason: str, button: str | None = None) -> None:
@@ -578,7 +677,7 @@ class Popups:
         pending.stop_refresh()
         if pending.cancel_timer is not None:
             pending.cancel_timer()
-        if not pending.kept or button is not None:
+        if not pending.answered or button is not None:
             self._answer(popup_id, pending, reason, button)
 
     @callback
