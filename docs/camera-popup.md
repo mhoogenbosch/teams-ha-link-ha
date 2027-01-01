@@ -56,6 +56,22 @@ limit for a button that leaves the popup open is lower (3.3 seconds at 10).
   its clicks count as before.
 - The page of a button (`path`) is opened by the app itself, at the click.
 
+A button that leaves the popup open says "Failed" by itself. After any other click the popup is
+already gone, so the user sees nothing. To tell them, add this after `show_popup` (with
+`response_variable: popup`), here as a toast on the same PC:
+
+```yaml
+  - if:
+      - condition: template
+        value_template: "{{ popup.reason == 'too_late' }}"
+    then:
+      - action: teams_ha_link.send_toast
+        data:
+          device_id: 0123456789abcdef0123456789abcdef  # the same PC
+          title: Front door
+          message: Your click came too late, nothing was done.
+```
+
 ## A picture that refreshes
 
 With `refresh: true` Home Assistant takes a new picture of the camera about every second and
@@ -129,9 +145,11 @@ opens the page with the live camera. The door opens only on *Open door* with a s
 > - `confirm: true` is on;
 > - the automation acts on the answer of *this* request (`response_variable`), not on the
 >   event: the action stops waiting soon after the popup's timeout, so an answer that comes
->   later does nothing. Keep `timeout` short (20 seconds in the example). With app 0.7.0 or
->   newer a click that was more than 10 seconds on its way is
->   [refused](#a-click-that-comes-too-late) as well;
+>   later does nothing. Keep `timeout` short (20 seconds in the example);
+> - the PC runs app 0.7.0 or newer: then a click that was more than 10 seconds on its way is
+>   [refused](#a-click-that-comes-too-late). **An app older than 0.7.0 does not have this
+>   protection**: after a network dropout its click can still open the door, until the action
+>   stops waiting (20 seconds after the popup's timeout);
 > - you treat the MQTT password of this PC as a key to the door: it may write the answer;
 > - you trust everybody who can use this PC while it is unlocked with the door.
 
