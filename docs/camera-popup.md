@@ -32,7 +32,7 @@ waits does not end the popup.
 | `reason` | Meaning |
 |---|---|
 | `clicked` | You clicked the popup, or one of its buttons: then `button` has the id of that button (`null` for the popup itself). |
-| `too_late` | You clicked, but the click reached Home Assistant too late to count; `button` is `null`. Needs app and integration 0.7.0 or newer. See [A click that comes too late](#a-click-that-comes-too-late). |
+| `too_late` | You clicked, but the click reached Home Assistant too late to count; `button` is `null`. Needs app 0.7.1 and integration 0.7.0, or newer. See [A click that comes too late](#a-click-that-comes-too-late). |
 | `timeout` | It closed after its timeout. |
 | `replaced` | A newer popup took its place. A popup on the screen stays until the newer picture passed the app's checks; a broken newer picture only answers `invalid` itself. |
 | `suppressed` | Not shown, or taken away: you share your screen in Teams (as far as the app can see that: best effort), the PC is locked or another user is signed in, a Focus session is on, a full-screen app or game runs (also a slide show or a full-screen video), presentation mode is on, or you are in a call and turned **Show camera popups** off in the app (page **Notifications**, *During a call*). A packaged app in a window (Settings, the new Teams) or an open Start menu does not count; Do not disturb turned on by hand without a Focus session is not seen. Also: the app's limits reached, the picture could not be read in time, the app quit, or Windows refused the window. The app never queues a popup for later: an old doorbell picture has no use; see the toast fallback below. |
@@ -42,8 +42,8 @@ waits does not end the popup.
 ### A click that comes too late
 
 When the network of the PC drops out for a moment, a click can arrive up to about a minute
-later. A door must not open by then. So app 0.7.0 and newer say with every click how long
-after the request it was made (`elapsed_ms`), and the integration (0.7.0 or newer too) compares
+later. A door must not open by then. So app 0.7.1 and newer say with every click how long
+after the request it was made (`elapsed_ms`), and the integration (0.7.0 or newer) compares
 that with its own time since it sent the request. The difference is how long the two were on
 their way; the clocks of the PC and Home Assistant do not have to agree. Above **10 seconds** the click does
 not count: the answer is `too_late`, without a button, and the log of Home Assistant says so.
@@ -146,9 +146,9 @@ opens the page with the live camera. The door opens only on *Open door* with a s
 > - the automation acts on the answer of *this* request (`response_variable`), not on the
 >   event: the action stops waiting soon after the popup's timeout, so an answer that comes
 >   later does nothing. Keep `timeout` short (20 seconds in the example);
-> - the PC runs app 0.7.0 or newer, with this integration at 0.7.0 or newer: then a click
+> - the PC runs app 0.7.1 or newer, with this integration at 0.7.0 or newer: then a click
 >   that was more than 10 seconds on its way is
->   [refused](#a-click-that-comes-too-late). **An app older than 0.7.0 does not have this
+>   [refused](#a-click-that-comes-too-late). **An app older than 0.7.1 does not have this
 >   protection**: after a network dropout its click can still open the door, until the action
 >   stops waiting (20 seconds after the popup's timeout);
 > - you treat the MQTT password of this PC as a key to the door: it may write the answer;
@@ -206,7 +206,7 @@ clicking.
 
 Normally a click closes the popup. With a button for a door that is just when you want to see
 who comes in, and whether it opened. Give that button `keep_open: true`. It needs
-app 0.7.0 or newer (`popup_keep_open`) and integration 0.7.0 or newer. With an older app nothing
+app 0.7.1 or newer (`popup_keep_open`) and integration 0.7.0 or newer. With an older app nothing
 goes wrong: the click works, the popup closes as before, and `update_popup` does nothing.
 
 1. After the click (with `confirm`: the second one) `show_popup` returns its answer at once, so

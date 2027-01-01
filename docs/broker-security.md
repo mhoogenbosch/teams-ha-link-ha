@@ -73,7 +73,7 @@ to mislead: somebody else's picture above the real *Open door*. The result of a 
 `teamshalink/my_pc/popup/feedback`, also covered by the same ACL lines: whoever can write it and
 knows the id can make the popup say that a door opened, but cannot click or open anything.
 If your ACL lists the topics one by one instead of with `#`, add `popup/feedback`
-(new in app and integration 0.7.0): Home Assistant writes it and the PC reads it.
+(new in app 0.7.1 and integration 0.7.0): Home Assistant writes it and the PC reads it.
 
 With [buttons](camera-popup.md#buttons-and-pages) that matters more: whoever can read
 `popup/show` and write `popup/result` can answer "clicked *Open door*" without anybody at
@@ -85,9 +85,9 @@ somebody on the broker. So let a button open a lock, a gate or anything like it 
 - the button has `confirm: true`;
 - the automation uses the answer of its own request (`response_variable`) and the popup has a
   short `timeout`, so the door only opens shortly after the bell. That the integration refuses a
-  [click that comes too late](camera-popup.md#a-click-that-comes-too-late) (app and integration
-  0.7.0 or newer) helps against a bad network, not against somebody on the broker, who can
-  write any time there;
+  [click that comes too late](camera-popup.md#a-click-that-comes-too-late) (app 0.7.1 and
+  integration 0.7.0, or newer) helps against a bad network, not against somebody on the broker,
+  who can write any time there;
 - you accept that the MQTT password of that PC is in effect a key to the door. The PC must be
   able to write `popup/result`, so whoever has its password can read the request and answer it
   from any device that reaches the broker, without the PC. Give every PC its own user and
