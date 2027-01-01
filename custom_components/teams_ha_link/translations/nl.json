@@ -498,11 +498,41 @@
         },
         "buttons": {
           "name": "Knoppen",
-          "description": "Tot drie knoppen onder de foto, elk met een titel, een ID naar keuze (a-z, 0-9 en _; zonder ID wordt die van de titel gemaakt), naar keuze een tweede klik als bevestiging, en naar keuze een pagina die ermee opent. Het ID van de aangeklikte knop staat in het antwoord. Laat een knop alleen een deur of slot openen met een actieve ACL op de broker en met bevestiging aan."
+          "description": "Tot drie knoppen onder de foto, elk met een titel, een ID naar keuze (a-z, 0-9 en _; zonder ID wordt die van de titel gemaakt), naar keuze een tweede klik als bevestiging, naar keuze een pagina die ermee opent, en naar keuze een popup die na de klik open blijft om te tonen wat ervan is geworden (keep_open, zie Camerapopup bijwerken; een oudere app sluit de popup). Het ID van de aangeklikte knop staat in het antwoord. Laat een knop alleen een deur of slot openen met een actieve ACL op de broker en met bevestiging aan."
         },
         "refresh": {
           "name": "Foto verversen",
           "description": "Stuur ongeveer elke seconde een nieuwe foto zolang de popup open is: een trage diavoorstelling, geen video, en zonder geluid. Dit vraagt meer van de camera, Home Assistant en de broker (tot ongeveer 260 kB per seconde), en app 0.5.0 of nieuwer. Geeft de camera geen foto, dan blijft de laatste staan."
+        },
+        "keep_open_time": {
+          "name": "Open na een klik",
+          "description": "Seconden dat de popup blijft staan na een klik op een knop met keep_open (10-60, standaard 20), hoeveel er ook over was van de tijdslimiet. Met een klik sluit hij eerder."
+        }
+      }
+    },
+    "update_popup": {
+      "name": "Camerapopup bijwerken",
+      "description": "Toont op de popup die nog open is wat er van een aangeklikte knop met keep_open is geworden, bijvoorbeeld Geopend of Mislukt. Zonder deze actie zegt de knop na 15 seconden dat Home Assistant niet antwoordde. Alleen het eerste resultaat telt. Is de popup al dicht, dan gebeurt er niets en komt er geen fout. Werkt met een app die de popup open kan laten.",
+      "fields": {
+        "device_id": {
+          "name": "Pc",
+          "description": "De pc die de popup toont."
+        },
+        "popup_id": {
+          "name": "Popup",
+          "description": "Het id uit de responsgegevens van Camerapopup tonen."
+        },
+        "success": {
+          "name": "Gelukt",
+          "description": "Of het gelukt is: een vinkje in groen of een kruisje in rood."
+        },
+        "message": {
+          "name": "Tekst",
+          "description": "Een paar woorden voor op de knop, hooguit 40 tekens. Zonder tekst: Gelukt of Mislukt, in de taal van de app."
+        },
+        "button": {
+          "name": "Knop",
+          "description": "Het ID van de knop. Alleen nodig als de popup meer dan één knop met keep_open heeft; anders de knop uit het antwoord."
         }
       }
     }
@@ -519,7 +549,8 @@
         "title": "Titel",
         "id": "ID",
         "confirm": "Vraag om een tweede klik",
-        "path": "Pagina"
+        "path": "Pagina",
+        "keep_open": "Laat de popup open"
       }
     }
   }

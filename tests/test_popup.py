@@ -27,6 +27,7 @@ from custom_components.teams_ha_link.const import DOMAIN
 from custom_components.teams_ha_link.popup import (
     ANSWER_MARGIN,
     CAP_POPUP_ACTIONS,
+    CAP_POPUP_KEEP_OPEN,
     CAP_POPUP_REFRESH,
     EVENT_POPUP_RESULT,
     IMAGE_BUDGET,
@@ -39,13 +40,17 @@ from custom_components.teams_ha_link.popup import (
     REFRESH_MAX_SIDE,
     PopupButton,
     PopupTooLargeError,
+    feedback_payload,
     image_max_side,
     popup_payload,
     refresh_max_side,
     update_payload,
     valid_path,
 )
-from custom_components.teams_ha_link.services import SHOW_POPUP_SCHEMA
+from custom_components.teams_ha_link.services import (
+    SHOW_POPUP_SCHEMA,
+    UPDATE_POPUP_SCHEMA,
+)
 from custom_components.teams_ha_link.toast import shrink_image
 from homeassistant.components import mqtt
 from homeassistant.core import HomeAssistant, SupportsResponse
@@ -60,6 +65,7 @@ BASE = f"teamshalink/{DEVICE_ID}"
 SHOW_TOPIC = f"{BASE}/popup/show"
 UPDATE_TOPIC = f"{BASE}/popup/update"
 RESULT_TOPIC = f"{BASE}/popup/result"
+FEEDBACK_TOPIC = f"{BASE}/popup/feedback"
 FEATURES = ["in_meeting", "toast", "toast_rich", "popup_image"]
 REFRESH_FEATURES = [*FEATURES, CAP_POPUP_REFRESH]
 SNAPSHOT = "custom_components.teams_ha_link.services.async_camera_snapshot"
@@ -142,6 +148,7 @@ def test_schema_defaults() -> None:
         "width": 640,
         "buttons": [],
         "refresh": False,
+        "keep_open_time": 20,
     }
 
 
@@ -712,8 +719,8 @@ def test_schema_of_buttons() -> None:
     )
     assert data["path"] is None
     assert data["buttons"] == [
-        {"title": "Talk", "confirm": False},
-        {"title": "Open", "confirm": True},
+        {"title": "Talk", "confirm": False, "keep_open": False},
+        {"title": "Open", "confirm": True, "keep_open": False},
     ]
     for bad in (
         ["a", "b", "c", "d"],
@@ -721,6 +728,7 @@ def test_schema_of_buttons() -> None:
         [{"title": "A", "id": "A B"}],
         [{"title": "A", "url": "/x"}],
         [{"title": "A", "confirm": "perhaps"}],
+        [{"title": "A", "keep_open": "perhaps"}],
     ):
         with pytest.raises(vol.Invalid):
             SHOW_POPUP_SCHEMA({"device_id": "d", "camera": "camera.x", "buttons": bad})
@@ -1131,6 +1139,295 @@ def test_refresh_pictures_are_small() -> None:
     assert len(payload) < MAX_UPDATE_PAYLOAD
 
 
+# --- A button that leaves the popup open (popup_keep_open) ---------------------------
+
+
+KEEP_FEATURES = [*REFRESH_FEATURES, CAP_POPUP_ACTIONS, CAP_POPUP_KEEP_OPEN]
+DOOR = {
+    **LIVE,
+    "timeout": 60,
+    "buttons": [
+        {"title": "Open door", "id": "open", "confirm": True, "keep_open": True},
+        {"title": "Light", "id": "light", "keep_open": True},
+        {"title": "Talk", "id": "talk"},
+    ],
+}
+
+
+def _result(hass: HomeAssistant, *, retain: bool = False, **data: Any) -> None:
+    async_fire_mqtt_message(hass, RESULT_TOPIC, json.dumps(data), retain=retain)
+
+
+def _click(
+    hass: HomeAssistant, popup_id: str, button: str, *, retain: bool = False
+) -> None:
+    """A click on a button that leaves the popup open."""
+    _result(
+        hass, retain=retain, id=popup_id, button=button, open=True, reason="clicked"
+    )
+
+
+def _feedback(mqtt_mock: MqttMockHAClient) -> list[Any]:
+    return [
+        call.args[1:]
+        for call in mqtt_mock.async_publish.call_args_list
+        if call.args[0] == FEEDBACK_TOPIC
+    ]
+
+
+async def _update(hass: HomeAssistant, device: str, popup_id: str, **data: Any) -> None:
+    await hass.services.async_call(
+        DOMAIN,
+        "update_popup",
+        {"device_id": device, "popup_id": popup_id, "success": True, **data},
+        blocking=True,
+    )
+
+
+async def _open_door(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, device: str, count: int = 1
+) -> str:
+    """Show the popup and click the door; return the id of the popup."""
+    task = _call(hass, {"device_id": device, **DOOR})
+    popup_id = (await _wait_published(mqtt_mock, count))[-1]["id"]
+    # The pictures were already coming before the click.
+    await _until(lambda: _refreshing() == 1)
+    _click(hass, popup_id, "open")
+    assert await task == {"id": popup_id, "button": "open", "reason": "clicked"}
+    return popup_id
+
+
+def test_feedback_payload_and_schema() -> None:
+    assert json.loads(feedback_payload("a", "open", True, None)) == {
+        "id": "a",
+        "button": "open",
+        "ok": True,
+    }
+    assert "text" not in json.loads(feedback_payload("a", "open", False, " \n "))
+    data = json.loads(feedback_payload("a", "open", False, "x\ny\ud800" + "é" * 99))
+    assert data["ok"] is False
+    assert data["text"].startswith("x y?é")
+    assert len(data["text"]) == 40
+    # At most 1 KiB in the app, also with the longest id and four bytes a character.
+    longest = feedback_payload("a" * 64, "b" * 32, False, "\U0001f6aa" * 40)
+    assert len(longest.encode()) <= 1024
+
+    base = {"device_id": "d", "popup_id": "a"}
+    assert UPDATE_POPUP_SCHEMA({**base, "success": "false"})["success"] is False
+    for bad in (
+        base,
+        {**base, "success": "maybe"},
+        {**base, "success": True, "button": "Open Door"},
+        {**base, "success": True, "path": "/lovelace"},
+    ):
+        with pytest.raises(vol.Invalid):
+            UPDATE_POPUP_SCHEMA(bad)
+    show = {"device_id": "d", "camera": "camera.x"}
+    for time in (9, 61, "long"):
+        with pytest.raises(vol.Invalid):
+            SHOW_POPUP_SCHEMA({**show, "keep_open_time": time})
+
+
+async def test_a_kept_open_popup_answers_and_goes_on(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    popup_id = await _open_door(hass, mqtt_mock, device)
+    (payload,) = _payloads(mqtt_mock)
+    assert payload["keep_open_time"] == 20
+    assert payload["buttons"] == [
+        {"id": "open", "title": "Open door", "confirm": True, "keep_open": True},
+        {"id": "light", "title": "Light", "keep_open": True},
+        {"id": "talk", "title": "Talk"},
+    ]
+    # The answer is there, and the pictures go on.
+    count = len(_updates(mqtt_mock))
+    await _until(lambda: len(_updates(mqtt_mock)) >= count + 3)
+
+    # The same click once more runs nothing again.
+    _click(hass, popup_id, "open")
+    _result(hass, id=popup_id, button="open", reason="clicked")
+    await hass.async_block_till_done()
+    answer = {"device_id": device, "id": popup_id, "reason": "clicked"}
+    assert [e.data for e in events] == [{**answer, "button": "open"}]
+    assert _refreshing() == 1
+
+    await _update(hass, device, popup_id, message="Opened")
+    ((text, qos, retain),) = _feedback(mqtt_mock)
+    assert json.loads(text) == {
+        "id": popup_id,
+        "button": "open",
+        "ok": True,
+        "text": "Opened",
+    }
+    assert (qos, retain) == (1, False)
+
+    # Another button is one more event; its own feedback names it.
+    _click(hass, popup_id, "light")
+    await hass.async_block_till_done()
+    assert events[1].data == {**answer, "button": "light"}
+    await _update(hass, device, popup_id, success=False, button="light")
+    assert json.loads(_feedback(mqtt_mock)[1][0]) == {
+        "id": popup_id,
+        "button": "light",
+        "ok": False,
+    }
+    # A button that was not clicked has nothing to tell.
+    await _update(hass, device, popup_id, button="talk")
+    assert len(_feedback(mqtt_mock)) == 2
+
+    # The last message ends the pictures, without another event.
+    _result(hass, id=popup_id, reason="timeout")
+    await _assert_stopped(mqtt_mock, pictures)
+    await _update(hass, device, popup_id)
+    assert (len(events), len(_feedback(mqtt_mock))) == (2, 2)
+
+
+async def test_another_button_closes_a_kept_open_popup(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    popup_id = await _open_door(hass, mqtt_mock, device)
+    _result(hass, id=popup_id, button="talk", reason="clicked")
+    await _assert_stopped(mqtt_mock, pictures)
+    assert [e.data["button"] for e in events] == ["open", "talk"]
+
+
+async def test_feedback_only_for_the_right_popup(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    task = _call(hass, {"device_id": device, **DOOR})
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    popup_id = payload["id"]
+    await _update(hass, device, popup_id)  # nobody clicked
+    # Retained, or from a button that does not stay open: no click.
+    _click(hass, popup_id, "open", retain=True)
+    _click(hass, popup_id, "talk")
+    _result(hass, id=popup_id, open=True, reason="clicked")
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert events == []
+    assert not task.done()
+    _click(hass, popup_id, "open")
+    await task
+    await _update(hass, device, "f" * 32)
+    assert _feedback(mqtt_mock) == []
+    with pytest.raises(ServiceValidationError) as err:
+        await _update(hass, "nope", popup_id)
+    assert err.value.translation_key == "unknown_pc"
+    with (
+        patch(f"{POPUP}.mqtt.is_connected", return_value=False),
+        pytest.raises(HomeAssistantError) as failed,
+    ):
+        await _update(hass, device, popup_id)
+    assert failed.value.translation_key == "mqtt_not_connected"
+    async_fire_mqtt_message(hass, f"{BASE}/availability", "offline")
+    await _update(hass, device, popup_id)
+    assert _feedback(mqtt_mock) == []
+
+
+@pytest.mark.parametrize("end", ["unload", "deadline", "offline", "newer"])
+async def test_a_kept_open_popup_leaves_nothing_behind(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+    end: str,
+) -> None:
+    """However it ends: no task, no timer and no event that nobody asked for."""
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
+    popup_id = await _open_door(hass, mqtt_mock, device)
+    assert _refreshing() == 1
+    popups = pc_entry.runtime_data.popups
+    if end == "unload":
+        assert await hass.config_entries.async_unload(pc_entry.entry_id)
+        assert popups.pending_count == 0
+    elif end == "deadline":
+        # Its own time counts from the click, not the timeout of 60 s.
+        async_fire_time_changed(hass, utcnow() + timedelta(seconds=20 + 19))
+        assert popups.pending_count == 1
+        async_fire_time_changed(hass, utcnow() + timedelta(seconds=20 + 21))
+        assert popups.pending_count == 0
+    elif end == "offline":
+        async_fire_mqtt_message(hass, f"{BASE}/availability", "offline")
+    else:
+        task = _call(hass, {"device_id": device, "camera": "camera.front_door"})
+        second = (await _wait_published(mqtt_mock, 2))[1]["id"]
+        await _until(lambda: _refreshing() == 0)
+        _answer(hass, popup_id, "replaced")
+        await _update(hass, device, popup_id)
+        assert _feedback(mqtt_mock) == []
+        _answer(hass, second, "timeout")
+        await task
+        assert events.pop().data["id"] == second
+    await _assert_stopped(mqtt_mock, pictures)
+    assert [e.data["button"] for e in events] == ["open"]
+
+
+async def test_an_older_app_closes_the_popup_as_before(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    pictures: AsyncMock,
+    fast: None,
+) -> None:
+    """App 0.6.1 refuses the new fields: they are left out, and the click still works."""
+    device = await _setup(
+        hass, pc_entry, aioclient_mock, [*REFRESH_FEATURES, CAP_POPUP_ACTIONS]
+    )
+    task = _call(hass, {"device_id": device, **DOOR, "keep_open_time": 30})
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    assert set(payload) == {"id", "image", "timeout", "width", "buttons"}
+    assert payload["buttons"][0] == {
+        "id": "open",
+        "title": "Open door",
+        "confirm": True,
+    }
+    popup_id = payload["id"]
+    _result(hass, id=popup_id, button="open", reason="clicked")
+    assert (await task)["button"] == "open"
+    await _assert_stopped(mqtt_mock, pictures)
+    await _update(hass, device, popup_id)
+    assert _feedback(mqtt_mock) == []
+
+
+async def test_without_keep_open_nothing_new_is_sent(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    snapshot: AsyncMock,
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    data = {"device_id": device, "camera": "camera.front_door", "buttons": ["Talk"]}
+    _call(hass, data, response=False)
+    (payload,) = await _wait_published(mqtt_mock, 1)
+    assert set(payload) == {"id", "image", "timeout", "width", "buttons"}
+    assert payload["buttons"] == [{"id": "talk", "title": "Talk"}]
+
+
 # --- services.yaml and translations ------------------------------------------------
 
 
@@ -1156,10 +1453,13 @@ async def test_services_yaml_and_translations(
         "path",
         "buttons",
         "refresh",
+        "keep_open_time",
     }
     button_fields = fields["buttons"]["selector"]["object"]["fields"]
-    assert set(button_fields) == {"title", "id", "confirm", "path"}
-    for field in fields.values():
+    assert set(button_fields) == {"title", "id", "confirm", "path", "keep_open"}
+    update = load_yaml_dict(str(root / "services.yaml"))["update_popup"]["fields"]
+    assert set(update) == {str(key) for key in UPDATE_POPUP_SCHEMA.schema}
+    for field in (*fields.values(), *update.values()):
         selector.validate_selector(field["selector"])
     assert fields["width"]["default"] == 640
     assert fields["width"]["selector"]["number"]["min"] == 240
@@ -1167,6 +1467,7 @@ async def test_services_yaml_and_translations(
     assert fields["timeout"]["selector"]["number"]["max"] == 120
     icons = json.loads((root / "icons.json").read_text(encoding="utf-8"))
     assert icons["services"]["show_popup"]["service"]
+    assert icons["services"]["update_popup"]["service"]
 
     keys = {
         "popup_image_unsupported",
@@ -1183,11 +1484,14 @@ async def test_services_yaml_and_translations(
         strings = json.loads(
             (root / "translations" / f"{lang}.json").read_text(encoding="utf-8")
         )
-        service = strings["services"]["show_popup"]
-        assert service["name"]
-        assert service["description"]
-        assert set(service["fields"]) == set(fields)
-        assert all(f["name"] and f["description"] for f in service["fields"].values())
+        for name, wanted in (("show_popup", fields), ("update_popup", update)):
+            service = strings["services"][name]
+            assert service["name"]
+            assert service["description"]
+            assert set(service["fields"]) == set(wanted)
+            assert all(
+                f["name"] and f["description"] for f in service["fields"].values()
+            )
         assert keys <= set(strings["exceptions"])
         labels = strings["selector"]["popup_buttons"]["fields"]
         assert set(labels) == set(button_fields)

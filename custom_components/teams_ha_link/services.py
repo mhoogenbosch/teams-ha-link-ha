@@ -1,4 +1,4 @@
-"""Actions of the integration: `teams_ha_link.send_toast` (#12) and `show_popup` (#101).
+"""Actions of the integration: `send_toast` (#12), `show_popup` and `update_popup` (#101).
 
 The target is one PC, picked as its device (this integration's device of the PC, the
 same one that carries the device triggers). A device and not a config entry: a PC is a
@@ -11,6 +11,7 @@ PCs.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from functools import partial
 import logging
 from typing import Any, Final
@@ -35,12 +36,16 @@ from .helpers import app_device_id_for_ha_device
 from .popup import (
     CAP_POPUP_ACTIONS,
     CAP_POPUP_IMAGE,
+    CAP_POPUP_KEEP_OPEN,
     CAP_POPUP_REFRESH,
+    DEFAULT_KEEP_OPEN_TIME,
     DEFAULT_TIMEOUT as POPUP_DEFAULT_TIMEOUT,
     DEFAULT_WIDTH,
     IMAGE_BUDGET as POPUP_IMAGE_BUDGET,
+    MAX_KEEP_OPEN_TIME,
     MAX_TIMEOUT as POPUP_MAX_TIMEOUT,
     MAX_WIDTH,
+    MIN_KEEP_OPEN_TIME,
     MIN_TIMEOUT as POPUP_MIN_TIMEOUT,
     MIN_WIDTH,
     REFRESH_BUDGET,
@@ -67,6 +72,7 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_SEND_TOAST: Final = "send_toast"
 SERVICE_SHOW_POPUP: Final = "show_popup"
+SERVICE_UPDATE_POPUP: Final = "update_popup"
 ATTR_DEVICE_ID: Final = "device_id"
 ATTR_MESSAGE: Final = "message"
 ATTR_TITLE: Final = "title"
@@ -77,6 +83,11 @@ ATTR_WIDTH: Final = "width"
 ATTR_PATH: Final = "path"
 ATTR_CONFIRM: Final = "confirm"
 ATTR_REFRESH: Final = "refresh"
+ATTR_KEEP_OPEN: Final = "keep_open"
+ATTR_KEEP_OPEN_TIME: Final = "keep_open_time"
+ATTR_POPUP_ID: Final = "popup_id"
+ATTR_BUTTON: Final = "button"
+ATTR_SUCCESS: Final = "success"
 
 
 def _button(value: Any, schema: vol.Schema | None = None) -> dict[str, Any]:
@@ -95,7 +106,7 @@ def _button(value: Any, schema: vol.Schema | None = None) -> dict[str, Any]:
 
 
 def _popup_button(value: Any) -> dict[str, Any]:
-    """Accept a button of a popup: like a toast's, with `confirm` and `path`."""
+    """Accept a button of a popup: like a toast's, with `confirm`, `path`, `keep_open`."""
     return _button(value, _POPUP_BUTTON_SCHEMA)
 
 
@@ -145,6 +156,7 @@ _POPUP_BUTTON_SCHEMA = _BUTTON_SCHEMA.extend(
     {
         vol.Optional(ATTR_CONFIRM, default=False): cv.boolean,
         vol.Optional(ATTR_PATH): _path,
+        vol.Optional(ATTR_KEEP_OPEN, default=False): cv.boolean,
     }
 )
 
@@ -181,6 +193,20 @@ SHOW_POPUP_SCHEMA: Final = vol.Schema(
             cv.ensure_list, vol.Length(max=MAX_BUTTONS), [_popup_button]
         ),
         vol.Optional(ATTR_REFRESH, default=False): cv.boolean,
+        vol.Optional(ATTR_KEEP_OPEN_TIME, default=DEFAULT_KEEP_OPEN_TIME): vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_KEEP_OPEN_TIME, max=MAX_KEEP_OPEN_TIME)
+        ),
+    }
+)
+
+
+UPDATE_POPUP_SCHEMA: Final = vol.Schema(
+    {
+        vol.Required(ATTR_DEVICE_ID): cv.string,
+        vol.Required(ATTR_POPUP_ID): cv.string,
+        vol.Required(ATTR_SUCCESS): cv.boolean,
+        vol.Optional(ATTR_MESSAGE): vol.Any(None, cv.string),
+        vol.Optional(ATTR_BUTTON): vol.Any(None, _button_id),
     }
 )
 
@@ -235,6 +261,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=SHOW_POPUP_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
+    hass.services.async_register(
+        DOMAIN, SERVICE_UPDATE_POPUP, _async_update_popup, schema=UPDATE_POPUP_SCHEMA
+    )
 
 
 def _toasts_for_device(
@@ -286,6 +315,22 @@ def _popups_for_device(
                 before=before,
             )
     return found
+
+
+def _keeps_popups_open(hass: HomeAssistant, ha_device_id: str, before: Popups) -> bool:
+    """Return whether the PC's app can leave a popup open after a click."""
+    try:
+        _listener_for_device(
+            hass,
+            ha_device_id,
+            attr="popups",
+            capability=CAP_POPUP_KEEP_OPEN,
+            unsupported_key="popup_actions_unsupported",
+            before=before,
+        )
+    except ServiceValidationError:
+        return False
+    return True
 
 
 def _listener_for_device[T: (RichToasts, Popups)](
@@ -414,7 +459,13 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
     path: str | None = call.data.get(ATTR_PATH)
     raw_buttons = call.data[ATTR_BUTTONS]
     buttons = [
-        PopupButton(made.id, made.title, raw[ATTR_CONFIRM], raw.get(ATTR_PATH))
+        PopupButton(
+            made.id,
+            made.title,
+            raw[ATTR_CONFIRM],
+            raw.get(ATTR_PATH),
+            raw[ATTR_KEEP_OPEN],
+        )
         for made, raw in zip(toast_buttons(raw_buttons), raw_buttons, strict=True)
     ]
     actions = bool(buttons) or path is not None
@@ -452,6 +503,13 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
         refresh=refresh,
         before=popups,
     )
+    if any(button.keep_open for button in buttons) and not _keeps_popups_open(
+        hass, call.data[ATTR_DEVICE_ID], popups
+    ):
+        # An older app refuses the field. The click matters more than what comes after it:
+        # the popup closes then, as it always did.
+        _LOGGER.debug("The app on %s cannot leave a popup open after a click", title)
+        buttons = [replace(button, keep_open=False) for button in buttons]
 
     future = await popups.async_send(
         call.data.get(ATTR_TITLE),
@@ -460,6 +518,7 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
         width,
         path=path,
         buttons=buttons,
+        keep_open_time=call.data[ATTR_KEEP_OPEN_TIME],
         refresh=partial(
             async_camera_snapshot,
             hass,
@@ -478,3 +537,35 @@ async def _async_show_popup(call: ServiceCall) -> ServiceResponse:
     # Shielded: a stopped script does not end the popup; its answer still fires the event.
     result = await asyncio.shield(future)
     return result.as_dict()
+
+
+async def _async_update_popup(call: ServiceCall) -> None:
+    """Show on an open popup what came of a clicked button (`keep_open`).
+
+    A popup that closed meanwhile is normal (the user closed it, a newer one came, an older
+    app closed it at the click), so that is no error: the automation goes on.
+    """
+    hass = call.hass
+    device_id = app_device_id_for_ha_device(hass, call.data[ATTR_DEVICE_ID])
+    if device_id is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="unknown_pc"
+        )
+    popups: Popups | None = next(
+        (
+            entry.runtime_data.popups
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_PERSON
+            and entry.data.get(CONF_DEVICE_ID) == device_id
+            and entry.state is ConfigEntryState.LOADED
+        ),
+        None,
+    )
+    sent = popups is not None and await popups.async_feedback(
+        call.data[ATTR_POPUP_ID],
+        call.data.get(ATTR_BUTTON),
+        call.data[ATTR_SUCCESS],
+        call.data.get(ATTR_MESSAGE),
+    )
+    if not sent:
+        _LOGGER.debug("No open popup with a clicked button to update")

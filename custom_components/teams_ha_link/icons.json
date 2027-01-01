@@ -108,6 +108,9 @@
     },
     "show_popup": {
       "service": "mdi:image-frame"
+    },
+    "update_popup": {
+      "service": "mdi:image-check"
     }
   }
 }

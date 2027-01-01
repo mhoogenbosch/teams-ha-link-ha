@@ -20,11 +20,13 @@ one that is offline, the action stops with a clear error instead of sending.
 | `path` | optional | The Home Assistant page a click on the picture opens in the PC's browser, such as `/lovelace/door`. See [Buttons and pages](#buttons-and-pages). |
 | `buttons` | optional | Up to three buttons below the picture. See [Buttons and pages](#buttons-and-pages). |
 | `refresh` | optional | `true`: a new picture about every second while the popup is open. Default `false`. See [A picture that refreshes](#a-picture-that-refreshes). |
+| `keep_open_time` | optional | Seconds the popup stays after a click on a button with `keep_open`, 10-60, default 20. See [A button that leaves the popup open](#a-button-that-leaves-the-popup-open). |
 
 **The answer.** Called with `response_variable`, the action waits for the popup to end and
 returns `{"id", "reason"}`, and for a popup with buttons `{"id", "button", "reason"}`. The
 same answer also fires the event **`teams_ha_link_popup_result`** with `device_id` and those
-fields, exactly once per popup; without `response_variable` the action returns at once. Stopping the script that
+fields, once per popup (only a popup that [stays open](#a-button-that-leaves-the-popup-open)
+can give more events); without `response_variable` the action returns at once. Stopping the script that
 waits does not end the popup.
 
 | `reason` | Meaning |
@@ -51,7 +53,8 @@ with a clear error.
   the last one is not sent.
 - A picture that fails is skipped and the last good one stays. After five failures in a row
   Home Assistant stops trying for this popup.
-- It stops as soon as the popup has its answer or its time is over, the PC goes offline, a
+- It stops as soon as the popup is closed or its time is over (a popup that
+  [stays open](#a-button-that-leaves-the-popup-open) after a click keeps getting pictures), the PC goes offline, a
   newer popup is sent to that PC, or the integration is reloaded. That does not depend on
   `response_variable`.
 - **What it costs.** Every picture is a JPEG of at most 1280 px and 192 KiB, so at most about
@@ -74,6 +77,7 @@ Each button is a title, or a set of these fields:
 | `id` | optional | 1-32 of `a-z 0-9 _`, returned as `button`. Without one it is made from the title: "Open door" becomes `open_door`. |
 | `confirm` | optional | `true`: the first click turns the button orange with "Click again: ...", and only a second click within 5 seconds counts. A double click or a series of fast clicks does not count as two. |
 | `path` | optional | A Home Assistant page that opens as well. |
+| `keep_open` | optional | `true`: the popup stays after the click and shows what came of it. See [A button that leaves the popup open](#a-button-that-leaves-the-popup-open). |
 
 - **A page is a path, never an address.** The user of the PC types the address of Home
   Assistant in the app (page **Connection**, *Home Assistant address*); it stays on that PC,
@@ -91,7 +95,7 @@ Each button is a title, or a set of these fields:
   does nothing; every click that comes too soon starts that time again. A click counts when the mouse button goes down and comes up on the same
   button; between the buttons nothing happens. Another mouse button closes the popup and
   opens nothing.
-- The buttons work only while the popup is on the screen, and every popup has one answer.
+- The buttons work only while the popup is on the screen, and `show_popup` returns one answer.
 
 **Example: the doorbell with *Talk* and *Open door*.** A click on the picture or on *Talk*
 opens the page with the live camera. The door opens only on *Open door* with a second click.
@@ -100,7 +104,7 @@ opens the page with the live camera. The door opens only on *Open door* with a s
 > A button may open a lock, a gate or anything like it only when all of these are true:
 >
 > - an active broker ACL lets only Home Assistant and this PC's own MQTT user reach
->   `popup/show`, `popup/update` and `popup/result` of this PC
+>   `popup/show`, `popup/update`, `popup/feedback` and `popup/result` of this PC
 >   ([Broker security](broker-security.md)). Without it, whoever can read the first and write
 >   the last can open the door, and whoever can write one of the first two can put another
 >   picture above the real button, so that you open the door for somebody else;
@@ -158,6 +162,96 @@ With `mode: parallel` every ring waits for the answer of its own popup: the newe
 the place of the older one, which answers `replaced`, so that run does nothing. Do not use
 `mode: restart` here: a second ring would throw away the answer to the popup you are just
 clicking.
+
+## A button that leaves the popup open
+
+Normally a click closes the popup. With a button for a door that is just when you want to see
+who comes in, and whether it opened. Give that button `keep_open: true`. It needs app 0.7.0 or
+newer (`popup_keep_open`). With an older app nothing goes wrong: the click works, the popup
+closes as before, and `update_popup` does nothing.
+
+1. After the click (with `confirm`: the second one) `show_popup` returns its answer at once, so
+   the automation goes on. The popup stays and its picture keeps refreshing (with
+   `refresh: true`). The button says "Busy..." and is off, so it runs once per popup. The other
+   buttons keep working.
+2. The automation says what came of it with **`teams_ha_link.update_popup`** (*Camerapopup
+   bijwerken* in Dutch), and the button shows it, in green or red.
+3. Without that the button says "No answer from Home Assistant" after 15 seconds (sooner when
+   `keep_open_time` is below 20). The app never says by itself that something worked.
+4. The popup closes `keep_open_time` seconds after the click, whatever was left of `timeout`.
+   The user can close it sooner, and it still goes away at once for a shared screen or a locked
+   PC.
+
+| Field of `update_popup` | | |
+|---|---|---|
+| `device_id` | required | The same PC as in `show_popup`. |
+| `popup_id` | required | `popup.id` from the answer of `show_popup`. |
+| `success` | required | `true` or `false`; a template may give it. |
+| `message` | optional | A few words for on the button, on one line, cut at 40 characters. Without it: "Done" or "Failed" in the language of the app. |
+| `button` | optional | The id of the button. Without it the button from the answer; only needed when more than one button has `keep_open`. |
+
+Only the first result for a button counts. When the popup is closed by then, or was replaced by
+a newer one, nothing happens and there is no error (a line in the debug log says so): a result
+never shows up on another popup.
+
+**Example: open the door and see it happen.** This is the example above with `refresh`,
+`keep_open` and the result. `continue_on_error` lets the automation get to `update_popup` when
+the lock gives an error too.
+
+```yaml
+alias: Doorbell popup that shows whether the door opened
+mode: parallel  # a second ring gets its own popup and answer
+max: 3
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.front_door_ding
+    from: "off"
+    to: "on"
+actions:
+  - action: teams_ha_link.show_popup
+    data:
+      device_id: 0123456789abcdef0123456789abcdef  # pick the PC in the editor
+      title: Front door
+      camera: camera.front_door
+      timeout: 20
+      width: 1000
+      refresh: true
+      buttons:
+        - title: Open door
+          id: open
+          confirm: true
+          keep_open: true
+        - title: Ignore
+          id: ignore
+    response_variable: popup
+  - if:
+      - condition: template
+        value_template: "{{ popup.reason == 'clicked' and popup.button == 'open' }}"
+    then:
+      - action: lock.unlock
+        target:
+          entity_id: lock.front_door
+        continue_on_error: true
+      - wait_template: "{{ is_state('lock.front_door', 'unlocked') }}"
+        timeout: 10  # below the 15 seconds the popup waits
+      - action: teams_ha_link.update_popup
+        data:
+          device_id: 0123456789abcdef0123456789abcdef
+          popup_id: "{{ popup.id }}"
+          success: "{{ wait.completed }}"
+          message: "{{ 'Unlocked' if wait.completed else 'Not unlocked' }}"
+```
+
+- Wait for something that really proves it: the state of the lock, or better a contact on the
+  door. A lock that was already unlocked makes this template true at once. For `lock.open`, look
+  in **Developer tools > States** which states your lock goes through (`opening`, `open` or
+  only `unlocked`) and wait for those.
+- Extra conditions, such as somebody being home, go inside `then` with their own `else` that
+  calls `update_popup` with `success: false`. Otherwise the button only says that there was no
+  answer.
+- When more than one button has `keep_open`, the answer of `show_popup` holds only the first
+  one that was clicked. Every click also fires `teams_ha_link_popup_result`, with the same `id`.
+  For a lock, act on the answer and not on the event (see the warning above).
 
 **Privacy.** The app keeps the picture in memory only, never on disk or in its log, and
 does not show it while you share your screen in Teams (as far as it can see that), while

@@ -2,6 +2,19 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+- **New: a popup button that leaves the popup open and shows whether it worked.** With
+  `keep_open` on a button (for example *Open door*) the camera popup stays after the click, for
+  20 seconds or your own `keep_open_time`, and its picture keeps refreshing. The new action
+  *Update camera popup* (`teams_ha_link.update_popup`) shows the result on the button. Needs app
+  0.7.0 or newer; with an older app the click works and the popup closes as before.
+  *NL: **Nieuw: een popupknop die de popup open laat en toont of het gelukt is.** Met
+  `keep_open` op een knop (bijvoorbeeld *Deur openen*) blijft de camerapopup na de klik staan,
+  20 seconden of je eigen `keep_open_time`, en blijft de foto verversen. De nieuwe actie
+  *Camerapopup bijwerken* (`teams_ha_link.update_popup`) toont het resultaat op de knop. Vraagt
+  app 0.7.0 of nieuwer; met een oudere app werkt de klik en sluit de popup zoals voorheen.*
+
 ## v0.6.0 - 2026-12-29
 
 For app 0.5.0: buttons in the camera popup, a click that opens a page of Home Assistant, a

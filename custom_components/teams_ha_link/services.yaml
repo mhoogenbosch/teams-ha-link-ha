@@ -86,7 +86,7 @@ show_popup:
       selector:
         text:
     buttons:
-      example: '[{"title": "Talk", "path": "/lovelace/door"}, {"title": "Open door", "confirm": true}]'
+      example: '[{"title": "Talk", "path": "/lovelace/door"}, {"title": "Open door", "confirm": true, "keep_open": true}]'
       selector:
         object:
           multiple: true
@@ -107,7 +107,44 @@ show_popup:
             path:
               selector:
                 text:
+            keep_open:
+              selector:
+                boolean:
     refresh:
       default: false
       selector:
         boolean:
+    keep_open_time:
+      default: 20
+      selector:
+        number:
+          min: 10
+          max: 60
+          unit_of_measurement: s
+          mode: box
+
+update_popup:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          filter:
+            integration: teams_ha_link
+    popup_id:
+      required: true
+      example: "{{ popup.id }}"
+      selector:
+        text:
+    success:
+      required: true
+      selector:
+        boolean:
+    message:
+      example: "Opened"
+      selector:
+        text:
+    button:
+      example: "open"
+      selector:
+        text:

@@ -22,9 +22,17 @@ answer. `async_send(refresh=...)` then sends one about every second, one at a ti
 the popup has its answer, its deadline passes, the PC goes offline, a newer popup is sent
 to it or the entry unloads.
 
+With `popup_keep_open` a button may hold `keep_open`, and the request `keep_open_time`
+(10-60 s): a click on it answers with `"open": true` and the popup stays that long. The
+caller has its answer then, but the popup is not over: the pictures go on, and
+`async_feedback` can tell the app on `teamshalink/<id>/popup/feedback` what came of it
+(`{"id", "button", "ok", "text"?}`), until the app's last message (without `open`), the
+deadline here, a newer popup or the end of the entry. A click on another button of that
+popup is one more event; the last message is one only when it holds a button.
+
 A request over the app's pre-limit is dropped without an answer, so every popup has its
 own deadline here: its timeout plus ANSWER_MARGIN. Then the answer is `no_answer`.
-`duplicate` is ignored: the waiting popup answers for itself. Every popup ends in exactly
+`duplicate` is ignored: the waiting popup answers for itself. Every popup has exactly
 one answer, which is the action's response data and also the event
 `teams_ha_link_popup_result`. A late answer after `no_answer` is dropped.
 
@@ -66,6 +74,7 @@ _LOGGER = logging.getLogger(__name__)
 CAP_POPUP_IMAGE: Final = "popup_image"
 CAP_POPUP_ACTIONS: Final = "popup_actions"
 CAP_POPUP_REFRESH: Final = "popup_refresh"
+CAP_POPUP_KEEP_OPEN: Final = "popup_keep_open"
 EVENT_POPUP_RESULT: Final = f"{DOMAIN}_popup_result"
 
 # The app's limits (core/popup.rs in the app).
@@ -76,6 +85,12 @@ DEFAULT_TIMEOUT: Final = 15
 MIN_WIDTH: Final = 240
 MAX_WIDTH: Final = 1600
 DEFAULT_WIDTH: Final = 640
+# How long a popup stays after a click on a button with `keep_open`.
+MIN_KEEP_OPEN_TIME: Final = 10
+MAX_KEEP_OPEN_TIME: Final = 60
+DEFAULT_KEEP_OPEN_TIME: Final = 20
+# What the app shows of the text of a feedback.
+MAX_FEEDBACK_TEXT: Final = 40
 
 # The picture sent: the app shows it at `width` logical px, times the screen's scale
 # (150 % makes 640 into 960 pixels), and enlarges a small picture at most twice. Twice the
@@ -161,6 +176,21 @@ def update_payload(popup_id: str, image: bytes) -> str:
     )
 
 
+def feedback_payload(
+    popup_id: str, button: str, success: bool, text: str | None
+) -> str:
+    """Return the JSON for `popup/feedback`; the text on one line, cut to what is shown."""
+    data: dict[str, Any] = {"id": popup_id, "button": button, "ok": success}
+    if text := _encodable(" ".join((text or "").split())[:MAX_FEEDBACK_TEXT].rstrip()):
+        data["text"] = text
+    return json.dumps(data, ensure_ascii=False)
+
+
+def stays_open(payload: bytes) -> bool:
+    """Return whether a valid `popup/result` says that the popup is still open."""
+    return json.loads(payload).get("open") is True
+
+
 class PopupTooLargeError(ValueError):
     """The `popup/show` payload would be larger than the app accepts."""
 
@@ -175,6 +205,8 @@ class PopupButton:
     confirm: bool = False
     # The Home Assistant page that opens with it.
     path: str | None = None
+    # Leaves the popup open, for an app with `popup_keep_open`.
+    keep_open: bool = False
 
     def as_payload(self) -> dict[str, Any]:
         """Return the button as the app reads it."""
@@ -183,6 +215,8 @@ class PopupButton:
             data["confirm"] = True
         if self.path is not None:
             data["path"] = self.path
+        if self.keep_open:
+            data["keep_open"] = True
         return data
 
 
@@ -212,6 +246,7 @@ def popup_payload(
     width: int,
     path: str | None = None,
     buttons: list[PopupButton] | None = None,
+    keep_open_time: int = DEFAULT_KEEP_OPEN_TIME,
 ) -> str:
     """Return the JSON for `popup/show`.
 
@@ -228,6 +263,8 @@ def popup_payload(
         data["path"] = path
     if buttons:
         data["buttons"] = [button.as_payload() for button in buttons]
+        if any(button.keep_open for button in buttons):
+            data["keep_open_time"] = keep_open_time
     payload = json.dumps(data, ensure_ascii=False)
     if len(payload.encode("utf-8")) > MAX_POPUP_PAYLOAD:
         raise PopupTooLargeError("popup payload too large")
@@ -242,12 +279,32 @@ class _Pending:
     buttons: frozenset[str] = field(default_factory=frozenset)
     # Sends newer pictures while the popup is open.
     refresh: asyncio.Task[None] | None = None
+    # The buttons that leave it open, how long, and which of them were clicked, in order.
+    keep_open: frozenset[str] = field(default_factory=frozenset)
+    keep_open_time: int = DEFAULT_KEEP_OPEN_TIME
+    kept: list[str] = field(default_factory=list)
 
     def stop_refresh(self) -> None:
         """Send no more pictures."""
         if self.refresh is not None:
             self.refresh.cancel()
             self.refresh = None
+
+
+def _refused(
+    pending: _Pending, button: str | None, reason: str, *, still_open: bool
+) -> str | None:
+    """Return why this result cannot be about the popup, or None if it can."""
+    if button is not None and (
+        button not in pending.buttons or reason != REASON_CLICKED
+    ):
+        return "a wrong button"
+    if button is not None and button in pending.kept:
+        # Such a button counts once: a repeat never runs anything again.
+        return "a second click on a button"
+    if still_open and (button is None or button not in pending.keep_open):
+        return "this popup does not stay open"
+    return None
 
 
 class Popups:
@@ -260,6 +317,7 @@ class Popups:
         base = f"{TOPIC_BASE}/{device_id}"
         self._show_topic = f"{base}/popup/show"
         self._update_topic = f"{base}/popup/update"
+        self._feedback_topic = f"{base}/popup/feedback"
         self._result_topic = f"{base}/popup/result"
         self._availability_topic = f"{base}/availability"
         self._pending: dict[str, _Pending] = {}
@@ -271,13 +329,14 @@ class Popups:
 
     @property
     def pending_count(self) -> int:
-        """Return how many popups wait for their answer."""
+        """Return how many popups wait for their answer, or are still open after it."""
         return len(self._pending)
 
     async def async_subscribe(self) -> CALLBACK_TYPE:
         """Listen to `popup/result` and availability.
 
-        The returned callback also ends every waiting popup with `no_answer`.
+        The returned callback also ends every waiting popup with `no_answer`, and stops the
+        pictures of one that is still open after its answer.
         """
         unsubscribe_result = await mqtt.async_subscribe(
             self._hass, self._result_topic, self._result_received, encoding=None
@@ -308,6 +367,7 @@ class Popups:
         *,
         path: str | None = None,
         buttons: list[PopupButton] | None = None,
+        keep_open_time: int = DEFAULT_KEEP_OPEN_TIME,
         refresh: Callable[[], Awaitable[bytes]] | None = None,
     ) -> asyncio.Future[PopupResult]:
         """Publish one popup and return the future of its one answer.
@@ -340,6 +400,7 @@ class Popups:
                 width=width,
                 path=path,
                 buttons=buttons,
+                keep_open_time=keep_open_time,
             )
         except PopupTooLargeError as err:
             raise HomeAssistantError(
@@ -348,17 +409,11 @@ class Popups:
         pending = _Pending(
             future=self._hass.loop.create_future(),
             buttons=frozenset(button.id for button in buttons or ()),
+            keep_open=frozenset(b.id for b in buttons or () if b.keep_open),
+            keep_open_time=keep_open_time,
         )
         self._pending[popup_id] = pending
-
-        @callback
-        def deadline(_now: Any) -> None:
-            pending.cancel_timer = None
-            self._finish(popup_id, REASON_NO_ANSWER)
-
-        pending.cancel_timer = async_call_later(
-            self._hass, timeout + ANSWER_MARGIN, deadline
-        )
+        self._set_deadline(popup_id, pending, timeout)
         try:
             # QoS 0 and not retained, like a rich toast: a doorbell picture is for now
             # only, never to pop up after a broker reconnect.
@@ -386,6 +441,53 @@ class Popups:
                 f"{DOMAIN} popup refresh",
             )
         return pending.future
+
+    @callback
+    def _set_deadline(self, popup_id: str, pending: _Pending, seconds: int) -> None:
+        """End the popup here ANSWER_MARGIN after `seconds`, in place of an earlier time."""
+        if pending.cancel_timer is not None:
+            pending.cancel_timer()
+
+        @callback
+        def deadline(_now: Any) -> None:
+            pending.cancel_timer = None
+            self._finish(popup_id, REASON_NO_ANSWER)
+
+        pending.cancel_timer = async_call_later(
+            self._hass, seconds + ANSWER_MARGIN, deadline
+        )
+
+    async def async_feedback(
+        self, popup_id: str, button: str | None, success: bool, text: str | None
+    ) -> bool:
+        """Tell the app what came of a clicked button that left its popup open.
+
+        Without `button`: the first one that was clicked, which is the one in the answer.
+        Returns False, and sends nothing, when there is no such button in an open popup:
+        then the popup closed meanwhile, or the app does not leave popups open. The app
+        itself drops what it does not wait for.
+        """
+        pending = self._pending.get(popup_id)
+        if pending is None or not pending.kept or self.online is False:
+            return False
+        if button is None:
+            button = pending.kept[0]
+        elif button not in pending.kept:
+            return False
+        if not mqtt.is_connected(self._hass):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="mqtt_not_connected"
+            )
+        # QoS 1: the app takes only the first one, so a repeat does no harm. Not retained:
+        # an old result must never say something about a door.
+        await mqtt.async_publish(
+            self._hass,
+            self._feedback_topic,
+            feedback_payload(popup_id, button, success, text),
+            1,
+            False,
+        )
+        return True
 
     @callback
     def _stop_refreshing(self) -> None:
@@ -440,7 +542,12 @@ class Popups:
 
     @callback
     def _result_received(self, msg: mqtt.ReceiveMessage) -> None:
-        parsed = parse_result(_as_bytes(msg.payload))
+        if msg.retain:
+            # Never one of the app: it is about a popup of long ago.
+            _LOGGER.debug("Ignoring a retained popup result on %s", msg.topic)
+            return
+        payload = _as_bytes(msg.payload)
+        parsed = parse_result(payload)
         if parsed is None:
             _LOGGER.debug("Ignoring an unreadable popup result on %s", msg.topic)
             return
@@ -452,24 +559,36 @@ class Popups:
             return
         if reason == REASON_DUPLICATE:
             return
-        if button is not None and (
-            button not in pending.buttons or reason != REASON_CLICKED
-        ):
-            _LOGGER.debug("Ignoring a popup result with a wrong button")
-            return
-        self._finish(popup_id, reason, button)
+        still_open = stays_open(payload)
+        if why := _refused(pending, button, reason, still_open=still_open):
+            _LOGGER.debug("Ignoring a popup result: %s", why)
+        elif still_open and button is not None:
+            pending.kept.append(button)
+            self._set_deadline(popup_id, pending, pending.keep_open_time)
+            self._answer(popup_id, pending, reason, button)
+        else:
+            self._finish(popup_id, reason, button)
 
     @callback
     def _finish(self, popup_id: str, reason: str, button: str | None = None) -> None:
+        """End a popup: with its one answer, or silently when it has that already."""
         pending = self._pending.pop(popup_id, None)
         if pending is None:
             return
         pending.stop_refresh()
+        if pending.cancel_timer is not None:
+            pending.cancel_timer()
+        if not pending.kept or button is not None:
+            self._answer(popup_id, pending, reason, button)
+
+    @callback
+    def _answer(
+        self, popup_id: str, pending: _Pending, reason: str, button: str | None
+    ) -> None:
+        """Give the answer to the caller (the first one) and as an event."""
         result = PopupResult(
             popup_id, reason, button, with_button=bool(pending.buttons)
         )
-        if pending.cancel_timer is not None:
-            pending.cancel_timer()
         if not pending.future.done():
             pending.future.set_result(result)
         self._hass.bus.async_fire(
