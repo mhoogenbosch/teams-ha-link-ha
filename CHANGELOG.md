@@ -2,6 +2,15 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
+## Unreleased
+
+- **The new functions of v0.7.0 need app 0.7.1.** App 0.7.0 was never released, so the
+  documentation and the help texts in Home Assistant now name app 0.7.1. Nothing changes in how
+  the integration works.
+  *NL: **De nieuwe functies van v0.7.0 vragen app 0.7.1.** App 0.7.0 is nooit uitgebracht, dus de
+  documentatie en de uitlegteksten in Home Assistant noemen nu app 0.7.1. Aan de werking van de
+  integratie verandert niets.*
+
 ## v0.7.0 - 2027-01-01
 
 For app 0.7.0: a button in the camera popup can leave the popup open and show whether it worked,
