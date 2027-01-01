@@ -53,6 +53,9 @@ The door opens only on *Open door*, and only while the PC is unlocked and you ar
 a click on a locked PC's lock screen, or while you are away, does not open it. Use this
 only with the broker ACL from [Broker security](broker-security.md) (see the warning
 above), and only on a PC you trust with the door: anyone at that PC can click.
+Unlike a click in a [camera popup](camera-popup.md#a-click-that-comes-too-late), a click on a
+toast button is not checked for its age, so after a network dropout it can arrive late and
+still open the door.
 
 ```yaml
 alias: Doorbell toast on the office PC

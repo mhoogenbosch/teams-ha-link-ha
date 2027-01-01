@@ -32,11 +32,45 @@ waits does not end the popup.
 | `reason` | Meaning |
 |---|---|
 | `clicked` | You clicked the popup, or one of its buttons: then `button` has the id of that button (`null` for the popup itself). |
+| `too_late` | You clicked, but the click reached Home Assistant too late to count; `button` is `null`. See [A click that comes too late](#a-click-that-comes-too-late). |
 | `timeout` | It closed after its timeout. |
 | `replaced` | A newer popup took its place. A popup on the screen stays until the newer picture passed the app's checks; a broken newer picture only answers `invalid` itself. |
 | `suppressed` | Not shown, or taken away: you share your screen in Teams (as far as the app can see that: best effort), the PC is locked or another user is signed in, a Focus session is on, a full-screen app or game runs (also a slide show or a full-screen video), presentation mode is on, or you are in a call and turned **Show camera popups** off in the app (page **Notifications**, *During a call*). A packaged app in a window (Settings, the new Teams) or an open Start menu does not count; Do not disturb turned on by hand without a Focus session is not seen. Also: the app's limits reached, the picture could not be read in time, the app quit, or Windows refused the window. The app never queues a popup for later: an old doorbell picture has no use; see the toast fallback below. |
 | `invalid` | The app refused the request. |
 | `no_answer` | No answer in time (the app drops requests above its rate limit without answering, or the PC or broker went away), or the entry was unloaded. "In time" is the timeout plus 20 seconds: the timeout starts once the popup is on the screen, after the app has read the picture (at most 10 seconds) and, during a call, looked at Teams again (at most 3 seconds). |
+
+### A click that comes too late
+
+When the network of the PC drops out for a moment, a click can arrive up to about a minute
+later. A door must not open by then. So app 0.7.0 and newer say with every click how long
+after the request it was made (`elapsed_ms`), and the integration compares that with its own
+time since it sent the request. The difference is how long the two were on their way; the
+clocks of the PC and Home Assistant do not have to agree. Above **10 seconds** the click does
+not count: the answer is `too_late`, without a button, and the log of Home Assistant says so.
+This goes for every button and for a click on the picture; with a `keep_open_time` below 20 the
+limit for a button that leaves the popup open is lower (3.3 seconds at 10).
+
+- How long you wait before you click does not matter, only how long the message took.
+- A request that reached the PC late counts as well: you were then looking at an old picture.
+- A click with a time that makes no sense is refused too. An older app does not send the time:
+  its clicks count as before.
+- The page of a button (`path`) is opened by the app itself, at the click.
+
+A button that leaves the popup open says "Failed" by itself. After any other click the popup is
+already gone, so the user sees nothing. To tell them, add this after `show_popup` (with
+`response_variable: popup`), here as a toast on the same PC:
+
+```yaml
+  - if:
+      - condition: template
+        value_template: "{{ popup.reason == 'too_late' }}"
+    then:
+      - action: teams_ha_link.send_toast
+        data:
+          device_id: 0123456789abcdef0123456789abcdef  # the same PC
+          title: Front door
+          message: Your click came too late, nothing was done.
+```
 
 ## A picture that refreshes
 
@@ -112,6 +146,10 @@ opens the page with the live camera. The door opens only on *Open door* with a s
 > - the automation acts on the answer of *this* request (`response_variable`), not on the
 >   event: the action stops waiting soon after the popup's timeout, so an answer that comes
 >   later does nothing. Keep `timeout` short (20 seconds in the example);
+> - the PC runs app 0.7.0 or newer: then a click that was more than 10 seconds on its way is
+>   [refused](#a-click-that-comes-too-late). **An app older than 0.7.0 does not have this
+>   protection**: after a network dropout its click can still open the door, until the action
+>   stops waiting (20 seconds after the popup's timeout);
 > - you treat the MQTT password of this PC as a key to the door: it may write the answer;
 > - you trust everybody who can use this PC while it is unlocked with the door.
 
@@ -178,6 +216,8 @@ closes as before, and `update_popup` does nothing.
    bijwerken* in Dutch), and the button shows it, in green or red.
 3. Without that the button says "No answer from Home Assistant" after 15 seconds (sooner when
    `keep_open_time` is below 20). The app never says by itself that something worked.
+   A click that came [too late](#a-click-that-comes-too-late) is answered `too_late`, and the
+   integration itself makes the button say "Failed"; `update_popup` then does nothing.
 4. The popup closes `keep_open_time` seconds after the click, whatever was left of `timeout`.
    The user can close it sooner, and it still goes away at once for a shared screen or a locked
    PC.
