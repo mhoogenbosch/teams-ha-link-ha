@@ -498,7 +498,7 @@
         },
         "buttons": {
           "name": "Buttons",
-          "description": "Up to three buttons below the picture, each with a title, an optional ID (a-z, 0-9 and _; made from the title without one), an optional second click to confirm, an optional page that opens with it, and an option that keeps the popup open after the click to show what came of it (keep_open, see Update camera popup; an older app closes the popup). The ID of the clicked button is in the answer. Let a button open a door or a lock only with an active broker ACL and with confirm on."
+          "description": "Up to three buttons below the picture, each with a title, an optional ID (a-z, 0-9 and _; made from the title without one), an optional second click to confirm, an optional page that opens with it, and an option that keeps the popup open after the click to show what came of it (keep_open, see Update camera popup; an app older than 0.7.0 closes the popup). The ID of the clicked button is in the answer. Let a button open a door or a lock only with an active broker ACL and with confirm on."
         },
         "refresh": {
           "name": "Refresh the picture",
@@ -512,7 +512,7 @@
     },
     "update_popup": {
       "name": "Update camera popup",
-      "description": "Shows on the popup that is still open what came of a clicked button with keep_open, for example Opened or Failed. Without it the button says after 15 seconds that Home Assistant did not answer. Only the first result counts. When the popup is closed by now, nothing happens and there is no error. Works with an app that can leave the popup open.",
+      "description": "Shows on the popup that is still open what came of a clicked button with keep_open, for example Opened or Failed. Without it the button says after 15 seconds that Home Assistant did not answer, or sooner when keep_open_time is below 20. Only the first result counts. When the popup is closed by now, nothing happens and there is no error. Needs app 0.7.0 or newer; with an older app it does nothing.",
       "fields": {
         "device_id": {
           "name": "PC",
