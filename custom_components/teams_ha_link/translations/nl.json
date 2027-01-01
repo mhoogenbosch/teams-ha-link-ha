@@ -512,7 +512,7 @@
     },
     "update_popup": {
       "name": "Camerapopup bijwerken",
-      "description": "Toont op de popup die nog open is wat er van een aangeklikte knop met keep_open is geworden, bijvoorbeeld Geopend of Mislukt. Zonder deze actie zegt de knop na 15 seconden dat Home Assistant niet antwoordde. Alleen het eerste resultaat telt. Is de popup al dicht, dan gebeurt er niets en komt er geen fout. Vraagt app 0.7.0 of nieuwer; met een oudere app doet deze actie niets.",
+      "description": "Toont op de popup die nog open is wat er van een aangeklikte knop met keep_open is geworden, bijvoorbeeld Geopend of Mislukt. Zonder deze actie zegt de knop na 15 seconden dat Home Assistant niet antwoordde, of eerder als keep_open_time lager is dan 20. Alleen het eerste resultaat telt. Is de popup al dicht, dan gebeurt er niets en komt er geen fout. Vraagt app 0.7.0 of nieuwer; met een oudere app doet deze actie niets.",
       "fields": {
         "device_id": {
           "name": "Pc",

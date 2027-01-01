@@ -5,11 +5,11 @@ All notable changes to this integration. Each entry has a short Dutch summary.
 ## v0.7.0 - 2027-01-01
 
 For app 0.7.0: a button in the camera popup can leave the popup open and show whether it worked,
-and a click that arrives too late no longer opens a door. **Update this integration first, then
+and a click that arrives too late no longer counts. **Update this integration first, then
 the app**: both functions need the two of them at 0.7.0 or newer. With an older app everything
 keeps working as before. Restart Home Assistant after the update.
 *NL: Voor app 0.7.0: een knop in de camerapopup kan de popup open laten en tonen of het gelukt
-is, en een klik die te laat aankomt opent geen deur meer. **Werk eerst deze integratie bij, dan
+is, en een klik die te laat aankomt, telt niet meer. **Werk eerst deze integratie bij, dan
 de app**: voor beide functies moeten ze allebei 0.7.0 of nieuwer zijn. Met een oudere app blijft
 alles werken zoals het was. Herstart Home Assistant na de update.*
 
@@ -18,21 +18,21 @@ alles werken zoals het was. Herstart Home Assistant na de update.*
   camera popup stays for 20 seconds, or the time you set with `keep_open_time`; with *Refresh
   the picture* on you keep seeing new pictures. Your automation reports the result with the new
   action *Update camera popup* (`teams_ha_link.update_popup`), and the button shows it. There is
-  an [example](docs/camera-popup.md#a-button-that-leaves-the-popup-open). Needs app 0.7.0 or
+  an [example](https://github.com/mhoogenbosch/teams-ha-link-ha/blob/v0.7.0/docs/camera-popup.md#a-button-that-leaves-the-popup-open). Needs app 0.7.0 or
   newer; with an older app the click works and the popup closes as before.
   *NL: **Nieuw: een popupknop die de popup open laat en toont of het gelukt is.** Zet *Laat de
   popup open* (`keep_open`) aan voor een knop, bijvoorbeeld *Deur openen*. Na de klik blijft de
   camerapopup 20 seconden staan, of zo lang als je met `keep_open_time` instelt; met *Foto
   verversen* aan blijf je nieuwe foto's zien. Je automatisering meldt het resultaat met de
   nieuwe actie *Camerapopup bijwerken* (`teams_ha_link.update_popup`), en de knop toont het. Er
-  is een [voorbeeld](docs/camera-popup.md#a-button-that-leaves-the-popup-open). Vraagt app 0.7.0
+  is een [voorbeeld](https://github.com/mhoogenbosch/teams-ha-link-ha/blob/v0.7.0/docs/camera-popup.md#a-button-that-leaves-the-popup-open). Vraagt app 0.7.0
   of nieuwer; met een oudere app werkt de klik en sluit de popup zoals voorheen.*
 - **Check your broker ACL if it lists the topics one by one.** Showing the result uses the new
   topic `popup/feedback`: Home Assistant writes it and the PC reads it. An ACL with `#`, as in
-  [Broker security](docs/broker-security.md), already covers it.
+  [Broker security](https://github.com/mhoogenbosch/teams-ha-link-ha/blob/v0.7.0/docs/broker-security.md), already covers it.
   *NL: **Controleer de ACL van je broker als de topics er een voor een in staan.** Het resultaat
   tonen gaat via het nieuwe topic `popup/feedback`: Home Assistant schrijft het en de pc leest
-  het. Een ACL met `#`, zoals in [Broker security](docs/broker-security.md), dekt dit al.*
+  het. Een ACL met `#`, zoals in [Broker security](https://github.com/mhoogenbosch/teams-ha-link-ha/blob/v0.7.0/docs/broker-security.md), dekt dit al.*
 - **Security: a click in a camera popup that arrives too late no longer counts.** When the
   network of the PC dropped out, a click could arrive up to about a minute later and still open
   a door. A click that was on its way for more than 10 seconds now gives the answer `too_late`
