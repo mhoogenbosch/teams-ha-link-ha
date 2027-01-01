@@ -1190,6 +1190,8 @@ async def _open_door(
     """Show the popup and click the door; return the id of the popup."""
     task = _call(hass, {"device_id": device, **DOOR})
     popup_id = (await _wait_published(mqtt_mock, count))[-1]["id"]
+    # The pictures were already coming before the click.
+    await _until(lambda: _refreshing() == 1)
     _click(hass, popup_id, "open")
     assert await task == {"id": popup_id, "button": "open", "reason": "clicked"}
     return popup_id
@@ -1311,6 +1313,7 @@ async def test_feedback_only_for_the_right_popup(
     snapshot: AsyncMock,
 ) -> None:
     device = await _setup(hass, pc_entry, aioclient_mock, KEEP_FEATURES)
+    events = async_capture_events(hass, EVENT_POPUP_RESULT)
     task = _call(hass, {"device_id": device, **DOOR})
     (payload,) = await _wait_published(mqtt_mock, 1)
     popup_id = payload["id"]
@@ -1319,7 +1322,9 @@ async def test_feedback_only_for_the_right_popup(
     _click(hass, popup_id, "open", retain=True)
     _click(hass, popup_id, "talk")
     _result(hass, id=popup_id, open=True, reason="clicked")
-    await asyncio.sleep(0)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert events == []
     assert not task.done()
     _click(hass, popup_id, "open")
     await task
