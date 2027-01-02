@@ -56,7 +56,10 @@ toast answer unlocks anything, check:
   `homeassistant` and `addons`. Every add-on that uses the MQTT service credentials can
   therefore read the picture and answer: trust those add-ons like Home Assistant itself.
 
-If you cannot meet these points, do not let a toast answer unlock anything.
+If you cannot meet these points, do not let a toast answer unlock anything. That the integration
+refuses a [click that comes too late](toast.md#a-click-that-comes-too-late) (app 0.7.3 and
+integration 0.7.1, or newer) helps against a bad network, not against somebody on the broker, who
+can write any time there.
 
 **Camera popups** ([show_popup](camera-popup.md)). Whoever can read
 `teamshalink/my_pc/popup/show` sees the camera picture, and whoever can write it can show

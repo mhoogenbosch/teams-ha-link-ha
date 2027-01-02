@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 import json
 from typing import Any
 from unittest.mock import patch
@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.teams_ha_link import click
 from custom_components.teams_ha_link.const import (
     CONF_DEVICE_ID,
     CONF_ENTRY_TYPE,
@@ -64,6 +65,20 @@ def no_mqtt_misc_loop() -> Generator[None]:
         return_value=None,
     ):
         yield
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Let the clock that times a click run ahead, without the timers."""
+    real = click.now
+    ahead = 0.0
+
+    def forward(seconds: float) -> None:
+        nonlocal ahead
+        ahead += seconds
+
+    monkeypatch.setattr(click, "now", lambda: real() + ahead)
+    return forward
 
 
 @pytest.fixture

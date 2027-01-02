@@ -13,6 +13,9 @@ A request over the app's pre-limit (10, then one per second) is dropped without 
 answer, so every toast has its own deadline here: the toast's timeout plus a margin (15 s,
 45 s with a picture). Then the answer is `no_answer`. `duplicate` is ignored: the waiting toast answers for itself.
 
+A click of a newer app also holds `elapsed_ms`; one that was more than MAX_CLICK_DELAY on its
+way is answered `too_late`, without a button (click.py).
+
 Every toast ends in exactly one answer, which is the action's response data and also the
 event `teams_ha_link_toast_result`. A late answer after `no_answer` is dropped.
 
@@ -40,6 +43,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 
+from . import click
 from .const import DOMAIN, TOPIC_BASE
 from .entities import parse_availability
 
@@ -287,6 +291,8 @@ def parse_result(payload: bytes) -> tuple[str, str | None, str] | None:
 class _Pending:
     buttons: frozenset[str]
     future: asyncio.Future[ToastResult]
+    # `click.now()` when the request was sent.
+    sent: float
     cancel_timer: CALLBACK_TYPE | None = None
 
 
@@ -381,6 +387,7 @@ class RichToasts:
         pending = _Pending(
             buttons=frozenset(b.id for b in buttons),
             future=self._hass.loop.create_future(),
+            sent=click.now(),
         )
         self._pending[toast_id] = pending
 
@@ -423,7 +430,12 @@ class RichToasts:
 
     @callback
     def _result_received(self, msg: mqtt.ReceiveMessage) -> None:
-        parsed = parse_result(_as_bytes(msg.payload))
+        if msg.retain:
+            # Never one of the app: it is about a toast of long ago.
+            _LOGGER.debug("Ignoring a retained toast result on %s", msg.topic)
+            return
+        payload = _as_bytes(msg.payload)
+        parsed = parse_result(payload)
         if parsed is None:
             _LOGGER.debug("Ignoring an unreadable toast result on %s", msg.topic)
             return
@@ -442,6 +454,11 @@ class RichToasts:
                 "Ignoring a toast result with a foreign button on %s", msg.topic
             )
             return
+        if reason == REASON_CLICKED and (
+            problem := click.click_problem(payload, pending.sent)
+        ):
+            _LOGGER.warning("A click on a toast does not count: %s", problem)
+            button, reason = None, click.REASON_TOO_LATE
         self._finish(ToastResult(toast_id, button, reason))
 
     @callback
