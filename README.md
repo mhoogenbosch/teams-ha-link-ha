@@ -269,3 +269,4 @@ artwork with `scripts/render_brand.py`.
 ## 📄 Licence
 
 MIT, see [LICENSE](LICENSE).
+
