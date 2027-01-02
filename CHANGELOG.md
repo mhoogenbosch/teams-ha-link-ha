@@ -2,28 +2,45 @@
 
 All notable changes to this integration. Each entry has a short Dutch summary.
 
-## Unreleased
+## v0.7.1 - 2027-01-02
 
-- **Security: a click on a toast that arrives too late no longer counts.** As for the camera
-  popup since v0.7.0: a click that was more than 10 seconds on its way, for example because the
-  network of the PC dropped out, gives the answer `too_late` without a button, so your automation
-  does not open the door. How long the toast waited before the click does not matter. Needs app
-  0.7.3 or newer; clicks of an older app count as before.
-  *NL: **Beveiliging: een klik op een melding die te laat aankomt, telt niet meer.** Net als bij
-  de camerapopup sinds v0.7.0: een klik die langer dan 10 seconden onderweg was, bijvoorbeeld
-  omdat het netwerk van de pc wegviel, geeft het antwoord `too_late` zonder knop, dus je
-  automatisering opent de deur niet. Hoe lang de melding op de klik wachtte maakt niet uit.
-  Vraagt app 0.7.3 of nieuwer; klikken van een oudere app tellen zoals voorheen.*
-- **Fixed: a sleep of Home Assistant itself no longer hides a late click**, in a camera popup and
-  on a toast. The time the machine was suspended now counts.
-  *NL: **Opgelost: slaapstand van Home Assistant zelf verbergt een late klik niet meer**, in een
-  camerapopup en op een melding. De tijd dat de machine in slaapstand stond, telt nu mee.*
-- **The new functions of v0.7.0 need app 0.7.1.** App 0.7.0 was never released, so the
-  documentation and the help texts in Home Assistant now name app 0.7.1. Nothing changes in how
-  the integration works.
-  *NL: **De nieuwe functies van v0.7.0 vragen app 0.7.1.** App 0.7.0 is nooit uitgebracht, dus de
-  documentatie en de uitlegteksten in Home Assistant noemen nu app 0.7.1. Aan de werking van de
-  integratie verandert niets.*
+A click on a toast that arrives too late no longer counts, as for the camera popup since v0.7.0.
+**This needs app 0.7.3 or newer**, which comes out after this version. Until the PC runs it,
+clicks on a toast count as before, and everything else works with the app you have. **Restart Home
+Assistant after the update.**
+*NL: Een klik op een melding (toast) die te laat aankomt, telt niet meer, net als bij de
+camerapopup sinds v0.7.0. **Dit vraagt app 0.7.3 of nieuwer**, die na deze versie uitkomt. Tot de
+pc die draait, tellen klikken op een melding zoals voorheen, en al het andere werkt met de app die
+je hebt. **Herstart Home Assistant na de update.***
+
+- **Security: a click on a toast that arrives too late no longer counts.** When the network of the
+  PC drops out, a click can arrive up to about a minute later and still open a door. With app
+  0.7.3 or newer, a click that was on its way for more than 10 seconds gives the answer `too_late`
+  without a button, so an automation that checks the button does not open the door. How long the
+  toast waited before the click does not matter, also in the notification centre. A toast that
+  itself reached the PC too late can give `too_late` as well, even when you clicked at once. The
+  toast is gone after the click and says nothing; there is an
+  [example](https://github.com/mhoogenbosch/teams-ha-link-ha/blob/v0.7.1/docs/toast.md#a-click-that-comes-too-late) that tells the user.
+  *NL: **Beveiliging: een klik op een melding die te laat aankomt, telt niet meer.** Valt het
+  netwerk van de pc even weg, dan kan een klik tot ongeveer een minuut later aankomen en alsnog
+  een deur openen. Met app 0.7.3 of nieuwer geeft een klik die langer dan 10 seconden onderweg
+  was het antwoord `too_late` zonder knop, dus een automatisering die op de knop controleert,
+  opent de deur niet. Hoe lang de melding op de klik wachtte maakt niet uit, ook niet in het
+  meldingencentrum. Een melding die zelf te laat bij de pc aankwam, kan ook `too_late` geven, zelfs
+  als je meteen klikte. De melding is na de klik weg en zegt zelf niets; er is een
+  [voorbeeld](https://github.com/mhoogenbosch/teams-ha-link-ha/blob/v0.7.1/docs/toast.md#a-click-that-comes-too-late) dat het de gebruiker vertelt.*
+- **Fixed: a sleep of the machine that runs Home Assistant no longer confuses this check**, also
+  for the camera popup. A late click could still count, and a click in time could be refused. The
+  time asleep now counts.
+  *NL: **Opgelost: slaapstand van de machine waarop Home Assistant draait, brengt deze controle
+  niet meer in de war**, ook bij de camerapopup. Een late klik kon toch tellen, en een klik op tijd
+  kon worden geweigerd. De tijd in slaapstand telt nu mee.*
+- **The new functions of v0.7.0 need app 0.7.1 or newer.** App 0.7.0 was never released, so the
+  documentation and the help texts in Home Assistant now name app 0.7.1. This changes nothing in
+  how the integration works.
+  *NL: **De nieuwe functies van v0.7.0 vragen app 0.7.1 of nieuwer.** App 0.7.0 is nooit
+  uitgebracht, dus de documentatie en de uitlegteksten in Home Assistant noemen nu app 0.7.1. Dit
+  verandert niets aan de werking van de integratie.*
 
 ## v0.7.0 - 2027-01-01
 
