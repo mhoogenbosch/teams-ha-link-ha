@@ -9,7 +9,37 @@ on:
 permissions:
   contents: read
 
+# A pull request that changes only Markdown or LICENSE skips the slow tests. Any other
+# file, a push to main or a manual run: everything runs, also if the job `changes` fails.
 jobs:
+  changes:
+    name: Only text changed?
+    runs-on: ubuntu-latest
+    outputs:
+      text_only: ${{ steps.diff.outputs.text_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          # HEAD is the merge commit of the pull request, HEAD^1 the branch it goes into.
+          # Only into main: changing the base of a pull request later does not start a new run, so
+          # the code of another branch could otherwise reach main with skipped checks.
+          text_only=false
+          if [ "$EVENT" = pull_request ] && [ "$BASE" = main ] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            files=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            echo "$files"
+            if [ -n "$files" ] && ! grep -qvE '^(.*\.md|LICENSE)$' <<<"$files"; then
+              text_only=true
+            fi
+          fi
+          echo "text_only=$text_only" | tee -a "$GITHUB_OUTPUT"
+
   ruff:
     name: Ruff
     runs-on: ubuntu-latest
@@ -30,6 +60,8 @@ jobs:
   # not in a requirements file, so that Dependabot does not raise it.
   pytest:
     name: Pytest (minimum HA)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.text_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -52,6 +84,8 @@ jobs:
   # pinned to one release in requirements_test_current.txt.
   pytest-current:
     name: Pytest (current HA)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.text_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
