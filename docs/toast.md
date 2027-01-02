@@ -33,6 +33,7 @@ returns `{"id", "button", "reason"}`:
 |---|---|---|
 | `clicked` | a button id | That button was clicked. |
 | `clicked` | `null` | The toast itself was clicked. |
+| `too_late` | `null` | It was clicked, but the click reached Home Assistant too late to count. Needs app 0.7.3 and integration 0.7.1, or newer. See [A click that comes too late](#a-click-that-comes-too-late). |
 | `dismissed` | `null` | Closed with the X. |
 | `timeout` | `null` | Nobody reacted in time. With Do not disturb on, the toast goes straight to the notification centre, and a click from there may not reach the app: then this is `timeout` too. |
 | `suppressed` | `null` | Not shown: notifications off for the app, its limits reached, Windows refused it, the picture check took too long, the app quit while it waited, or you shared your screen in Teams (dropped, pushed out of the queue by newer toasts, too many waiting, or expired before sharing ended; see [Screen sharing](sensors.md#screen-sharing)). |
@@ -45,6 +46,38 @@ fires the event **`teams_ha_link_toast_result`** with `device_id` (the PC's devi
 with `wait_for_trigger`, without keeping a script busy. Stopping the script that waits
 does not end the toast: its answer still fires the event.
 
+### A click that comes too late
+
+When the network of the PC drops out for a moment, a click can arrive up to about a minute
+later. A door must not open by then. So app 0.7.3 and newer say with every click how long after
+the request it was made, and the integration (0.7.1 or newer) refuses a click that was more than
+**10 seconds** on its way, the same as [in a camera
+popup](camera-popup.md#a-click-that-comes-too-late): the answer is `too_late`, without a button,
+and the log of Home Assistant says so. This goes for every button and for a click on the toast
+itself.
+
+- How long the toast waited before the click does not matter: on the screen, in the notification
+  centre, held back while the screen was shared, or while the PC slept.
+- A toast that reached the PC late counts as well, and a click with a time that makes no sense is
+  refused.
+- **An older app or integration does not have this protection**: after a network dropout the
+  click can still count, until the action stops waiting (see `no_answer` above).
+
+The toast is gone after the click, so the user sees nothing of a refusal. To tell them, add this
+after `send_toast` (with `response_variable: toast`):
+
+```yaml
+  - if:
+      - condition: template
+        value_template: "{{ toast.reason == 'too_late' }}"
+    then:
+      - action: teams_ha_link.send_toast
+        data:
+          device_id: 0123456789abcdef0123456789abcdef  # the same PC
+          title: Front door
+          message: Your click came too late, nothing was done.
+```
+
 **Privacy.** The picture also shows while the screen is shared, and possibly on the lock
 screen. Leave the camera out during a meeting or while the PC is locked, as below.
 
@@ -53,9 +86,9 @@ The door opens only on *Open door*, and only while the PC is unlocked and you ar
 a click on a locked PC's lock screen, or while you are away, does not open it. Use this
 only with the broker ACL from [Broker security](broker-security.md) (see the warning
 above), and only on a PC you trust with the door: anyone at that PC can click.
-Unlike a click in a [camera popup](camera-popup.md#a-click-that-comes-too-late), a click on a
-toast button is not checked for its age, so after a network dropout it can arrive late and
-still open the door.
+A click that [comes too late](#a-click-that-comes-too-late) is refused, but only with app 0.7.3
+and integration 0.7.1, or newer. For a door a [camera popup](camera-popup.md#buttons-and-pages) is
+the better choice: its button can ask for a second click (`confirm`), a toast button cannot.
 
 ```yaml
 alias: Doorbell toast on the office PC

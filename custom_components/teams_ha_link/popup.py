@@ -30,11 +30,8 @@ caller has its answer then, but the popup is not over: the pictures go on, and
 deadline here, a newer popup or the end of the entry. A click on another button of that
 popup is one more event; the last message is one only when it holds a button.
 
-A click that was stuck on the network can arrive up to about a minute late, and must not open
-a door by then. So every answer `clicked` of a newer app holds `elapsed_ms`: the time between
-its getting the request and the click, on its own clock. The time here since the request was
-sent, minus that, is what both were on their way (`click_problem`); above MAX_CLICK_DELAY the
-answer is `too_late`, without a button. An app that does not send it works as before.
+A click that was more than MAX_CLICK_DELAY on its way is answered `too_late`, without a
+button (click.py).
 
 A request over the app's pre-limit is dropped without an answer, so every popup has its
 own deadline here: its timeout plus ANSWER_MARGIN. Then the answer is `no_answer`.
@@ -62,6 +59,8 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 
+from . import click
+from .click import MAX_CLICK_DELAY, REASON_TOO_LATE
 from .const import DOMAIN, TOPIC_BASE
 from .entities import parse_availability
 from .toast import (
@@ -125,18 +124,11 @@ REFRESH_MAX_FAILURES: Final = 5
 # during a call, a fresh look at Teams (at most 3 s).
 ANSWER_MARGIN: Final = 20
 
-# A click counts when it and its request were at most this many seconds on their way: well
-# below the 15 seconds after which the app says that there was no answer. The app says so
-# sooner in a popup that stays open for less than 20 seconds (5 before it closes): then
-# CLICK_DELAY_SHARE of that wait.
-MAX_CLICK_DELAY: Final = 10.0
+# MAX_CLICK_DELAY is well below the 15 seconds after which the app says that there was no
+# answer. The app says so sooner in a popup that stays open for less than 20 seconds (5
+# before it closes): then CLICK_DELAY_SHARE of that wait.
 NO_ANSWER_BEFORE_CLOSE: Final = 5
 CLICK_DELAY_SHARE: Final = 2 / 3
-# The app cannot have waited longer than this integration did, apart from two clocks that
-# run at a slightly different speed.
-CLOCK_TOLERANCE: Final = 1.0
-# The click came too late (or nobody can tell): nothing may act on it.
-REASON_TOO_LATE: Final = "too_late"
 
 # Waiting popups per PC. The app shows one at a time, so more only wait for `replaced`.
 MAX_PENDING_POPUPS: Final = 10
@@ -208,28 +200,6 @@ def feedback_payload(
 def stays_open(payload: bytes) -> bool:
     """Return whether a valid `popup/result` says that the popup is still open."""
     return json.loads(payload).get("open") is True
-
-
-def click_problem(payload: bytes, waited: float, limit: float) -> str | None:
-    """Return why the click in a valid `popup/result` may not count any more, or None.
-
-    `waited`: the seconds since the request was sent. A click without `elapsed_ms` is from an
-    app that does not know it, and counts. One that makes no sense does not: then nobody
-    knows how old the click is.
-    """
-    data = json.loads(payload)
-    if "elapsed_ms" not in data:
-        return None
-    elapsed = data["elapsed_ms"]
-    if type(elapsed) is not int or elapsed < 0:
-        return "its time is not a number of milliseconds"
-    # Compared as whole numbers first: a huge one does not fit in a float.
-    if elapsed > (waited + CLOCK_TOLERANCE) * 1000:
-        return "its time is longer than the popup exists"
-    delay = waited - elapsed / 1000
-    if delay > limit:
-        return f"it was {delay:.1f} s on its way, more than {limit:.1f} s"
-    return None
 
 
 class PopupTooLargeError(ValueError):
@@ -315,7 +285,7 @@ def popup_payload(
 @dataclass(slots=True)
 class _Pending:
     future: asyncio.Future[PopupResult]
-    # When the request was sent, on the clock of the event loop.
+    # `click.now()` when the request was sent.
     sent: float
     cancel_timer: CALLBACK_TYPE | None = None
     # The ids of its buttons: no other id is an answer.
@@ -465,7 +435,7 @@ class Popups:
             ) from err
         pending = _Pending(
             future=self._hass.loop.create_future(),
-            sent=self._hass.loop.time(),
+            sent=click.now(),
             buttons=frozenset(button.id for button in buttons or ()),
             keep_open=frozenset(b.id for b in buttons or () if b.keep_open),
             keep_open_time=keep_open_time,
@@ -627,9 +597,9 @@ class Popups:
             _LOGGER.debug("Ignoring a popup result: %s", why)
             return
         if reason == REASON_CLICKED and (
-            problem := click_problem(
+            problem := click.click_problem(
                 payload,
-                self._hass.loop.time() - pending.sent,
+                pending.sent,
                 pending.max_click_delay(still_open=still_open),
             )
         ):

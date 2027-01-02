@@ -55,6 +55,9 @@ limit for a button that leaves the popup open is lower (3.3 seconds at 10).
 - A click with a time that makes no sense is refused too. An older app does not send the time:
   its clicks count as before.
 - The page of a button (`path`) is opened by the app itself, at the click.
+- A suspend of the machine that runs Home Assistant counts as time. Only when Home Assistant runs
+  in a virtual machine that was paused just after the click, its clock stood still and it cannot
+  see the delay.
 
 A button that leaves the popup open says "Failed" by itself. After any other click the popup is
 already gone, so the user sees nothing. To tell them, add this after `show_popup` (with

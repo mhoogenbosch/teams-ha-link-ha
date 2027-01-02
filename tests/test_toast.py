@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections.abc import Callable
 from datetime import timedelta
 import io
 import json
@@ -306,12 +307,19 @@ async def _wait_published(mqtt_mock: MqttMockHAClient, count: int) -> list[dict]
 
 
 def _answer(
-    hass: HomeAssistant, toast_id: str, button: str | None, reason: str
+    hass: HomeAssistant,
+    toast_id: str,
+    button: str | None,
+    reason: str,
+    *,
+    retain: bool = False,
+    **extra: Any,
 ) -> None:
     async_fire_mqtt_message(
         hass,
         RESULT_TOPIC,
-        json.dumps({"id": toast_id, "button": button, "reason": reason}),
+        json.dumps({"id": toast_id, "button": button, "reason": reason, **extra}),
+        retain=retain,
     )
 
 
@@ -1350,3 +1358,94 @@ def test_empty_button_id_means_no_id(empty: str | None) -> None:
     )["buttons"]
     assert raw == [{"title": "Open door"}]
     assert toast_buttons(raw) == [ToastButton("open_door", "Open door")]
+
+
+# --- A click that arrives late (app #145) -------------------------------------------
+
+
+@pytest.mark.parametrize("button", ["open", None])
+async def test_a_late_click_does_nothing(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Callable[[float], None],
+    caplog: pytest.LogCaptureFixture,
+    button: str | None,
+) -> None:
+    """A button and the toast itself: no `clicked`, no button, but an answer and a log."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    events = async_capture_events(hass, EVENT_TOAST_RESULT)
+    data = {
+        "device_id": device,
+        "message": "Someone is at the door",
+        "buttons": [{"title": "Open door", "id": "open"}],
+        "timeout": 300,
+    }
+    task = _call(hass, data)
+    toast_id = (await _wait_published(mqtt_mock, 1))[0]["id"]
+    clock(40)
+    for _ in range(2):  # QoS 1 may deliver it twice
+        _answer(hass, toast_id, button, "clicked", elapsed_ms=8000)
+    want = {"id": toast_id, "button": None, "reason": "too_late"}
+    assert await task == want
+    await hass.async_block_till_done()
+    assert [e.data for e in events] == [{"device_id": device, **want}]
+    assert "A click on a toast does not count: it was 32" in caplog.text
+    assert pc_entry.runtime_data.toasts.pending_count == 0
+
+    # From the notification centre, minutes later: the wait is no delay.
+    caplog.clear()
+    task = _call(hass, data)
+    toast_id = (await _wait_published(mqtt_mock, 2))[1]["id"]
+    clock(290)
+    _answer(hass, toast_id, button, "clicked", elapsed_ms=289_000)
+    assert await task == {"id": toast_id, "button": button, "reason": "clicked"}
+    assert "does not count" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        ({}, "clicked"),
+        ({"elapsed_ms": -5}, "too_late"),
+        ({"elapsed_ms": "1"}, "too_late"),
+    ],
+)
+async def test_an_answer_without_a_usable_time(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Callable[[float], None],
+    extra: dict[str, Any],
+    reason: str,
+) -> None:
+    """An older app says no time and counts, however late; nonsense does not count."""
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    task = _call(hass, {"device_id": device, "message": "x", "buttons": ["Open"]})
+    toast_id = (await _wait_published(mqtt_mock, 1))[0]["id"]
+    clock(40)
+    _answer(hass, toast_id, "open", "clicked", retain=True, **extra)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not task.done(), "a retained answer is not one of the app"
+    _answer(hass, toast_id, "open", "clicked", **extra)
+    answer = await task
+    assert answer["reason"] == reason
+    assert answer["button"] == ("open" if reason == "clicked" else None)
+
+
+async def test_only_a_click_can_be_too_late(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    aioclient_mock: AiohttpClientMocker,
+    pc_entry: MockConfigEntry,
+    clock: Callable[[float], None],
+) -> None:
+    device = await _setup(hass, pc_entry, aioclient_mock)
+    task = _call(hass, {"device_id": device, "message": "x"})
+    toast_id = (await _wait_published(mqtt_mock, 1))[0]["id"]
+    clock(40)
+    _answer(hass, toast_id, None, "dismissed", elapsed_ms=0)
+    assert (await task)["reason"] == "dismissed"

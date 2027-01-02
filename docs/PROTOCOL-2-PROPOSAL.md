@@ -85,6 +85,8 @@ URL. The app decodes the image with a memory-safe decoder and runs nothing on a 
     cannot detect screen sharing, so it does not suppress then.
 - Answers without a shown toast are rate limited. `toast/result` is not retained, so an
   answer is lost while Home Assistant is offline.
+- Since app 0.7.3 an answer `clicked` also has `elapsed_ms`, so a click that arrives late can be
+  refused ([toast.md](toast.md#a-click-that-comes-too-late)). It needs no capability.
 - Every rich toast uses the long Windows duration (`duration="long"`, about 25 s as a
   banner), also one with buttons. The app deliberately does not use `scenario="reminder"`:
   that breaks through Do not disturb, also while presenting or sharing the screen. With Do
